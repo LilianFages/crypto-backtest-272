@@ -86,7 +86,19 @@ print(run_backtest(config))
 
 Les [paires Binance référencées par CoinGecko](https://docs.coingecko.com/reference/exchanges-id-tickers) sont filtrées sur USDT. Les [clôtures spot](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints) proviennent de Binance. Pour les [capitalisations historiques](https://docs.coingecko.com/demo/reference/coins-id-market-chart), la collecte demande 365 jours, conserve les observations à minuit UTC et ajoute par prudence un jour à la date de mesure `observed_date` pour obtenir `available_date`. Une information nécessaire absente provoque une `DataError`.
 
-Le mode API utilise un panier explicite de paires actuelles. Il peut donc exclure les actifs radiés. La simulation thématique repose sur le dernier relevé connu à la date de décision. La collecte automatique des compositions thématiques reste à développer.
+Le mode API utilise un panier explicite de paires actuelles. Il peut donc exclure les actifs radiés. La simulation thématique repose sur le dernier relevé connu à la date de décision.
+
+### Observer la composition d’un thème
+
+```bash
+uv run --locked python -m examples.theme
+```
+
+Le script vérifie la catégorie `layer-1`, parcourt toutes les pages de membres et conserve uniquement les actifs du panier Bitcoin, Ethereum, Solana et USDC disposant d’une paire Binance en USDT. Les quatre paires demandées doivent être identifiables. La collecte prend environ 40 secondes avec le délai prévu entre les appels.
+
+Le fichier `data/theme_demo/themes.csv` conserve le premier relevé de chaque journée UTC. Chaque ligne indique la date, le thème, l’identifiant CoinGecko et la paire Binance. Le relevé représente le thème à l’intérieur du panier étudié, à la date de collecte. Les capitalisations courantes sont ignorées.
+
+Cet exemple collecte les compositions indépendamment des prix. Pour simuler un thème, le mode CSV attend les compositions datées, les métadonnées des actifs, les prix et les éventuelles capitalisations historiques dans le même dossier. Un relevé de J devient utilisable pour la décision de J+1. Le moteur refuse de l’appliquer au passé.
 
 ## Méthode et résultats
 

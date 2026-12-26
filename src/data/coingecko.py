@@ -1,5 +1,6 @@
-"""CoinGecko IDs, USDT pairs and historical market capitalisations."""
+"""CoinGecko IDs, thematic universes, USDT pairs and historical capitalisations."""
 
+from datetime import datetime, timezone
 from time import monotonic, sleep
 
 import pandas as pd
@@ -26,7 +27,48 @@ class CoinGecko:
         try:
             return method(*args, **kwargs)
         except (ValueError, RequestException) as error:
-            raise DataError(f"CoinGecko request failed for {args[0]}: {error}") from error
+            context = kwargs.get("category") or (args[0] if args else "categories")
+            raise DataError(f"CoinGecko request failed for {context}: {error}") from error
+
+    def categories(self) -> dict[str, str]:
+        """Map each CoinGecko category ID to its display name."""
+        rows = self._call(self.client.get_coins_categories_list)
+        if not isinstance(rows, list) or not rows:
+            raise DataError("Missing CoinGecko categories")
+        try:
+            return {row["category_id"]: row["name"] for row in rows}
+        except (KeyError, TypeError) as error:
+            raise DataError("Invalid CoinGecko category") from error
+
+    def theme_members(self, theme: str) -> set[str]:
+        """Collect today's member IDs. Current market caps are deliberately ignored."""
+        if theme not in self.categories():
+            raise DataError(f"Unknown CoinGecko category: {theme}")
+
+        members = set()
+        page = 1
+        page_size = 250
+        while True:
+            rows = self._call(
+                self.client.get_coins_markets, "usd", category=theme,
+                order="id_asc", per_page=page_size, page=page,
+            )
+            if not isinstance(rows, list):
+                raise DataError(f"Invalid market data for {theme}")
+            if any(not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"]
+                   for row in rows):
+                raise DataError(f"Missing coin ID for {theme} on page {page}")
+            ids = {row["id"] for row in rows}
+            if len(rows) == page_size and ids.issubset(members):
+                raise DataError(f"Repeated page {page} for {theme}")
+            members.update(ids)
+            if len(rows) < page_size:
+                break
+            page += 1
+
+        if not members:
+            raise DataError(f"No members found for {theme}")
+        return members
 
     def pairs_for(self, coins: list[str]) -> dict[str, str]:
         """Resolve CoinGecko IDs to Binance spot pairs, one page at a time."""
@@ -56,6 +98,21 @@ class CoinGecko:
         if len(set(pairs.values())) != len(pairs):
             raise DataError("A Binance pair was matched to several CoinGecko IDs")
         return pairs
+
+    def theme_snapshot(self, theme: str, coins: list[str]) -> pd.DataFrame:
+        """Record today's members within an explicit Binance USDT universe."""
+        members = self.theme_members(theme)
+        pairs = self.pairs_for(coins)
+        selected = sorted(members.intersection(pairs))
+        if not selected:
+            raise DataError(f"No {theme} member in this Binance universe")
+
+        return pd.DataFrame({
+            "as_of": datetime.now(timezone.utc).date().isoformat(),
+            "theme": theme,
+            "coin_id": selected,
+            "pair": [pairs[coin] for coin in selected],
+        })
 
     def market_caps(self, coin: str, first_day, end) -> pd.DataFrame:
         """Use completed daily UTC observations. Allow one day for publication."""
