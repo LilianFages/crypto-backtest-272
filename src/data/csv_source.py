@@ -17,10 +17,16 @@ class CsvSource(DataSource):
         table[date_column] = pd.to_datetime(table[date_column], format="%Y-%m-%d")
         if table.empty or table[[date_column, "coin_id"]].isna().any().any():
             raise DataError(f"Missing date or coin_id in {filename}")
+        if table["coin_id"].str.strip().eq("").any():
+            raise DataError(f"Missing coin_id in {filename}")
         return table
 
     def _panel(self, filename, date_column, value, first_day, end):
         rows = self._read(filename, date_column)
+        if filename == "caps.csv" and "observed_date" in rows:
+            observed = pd.to_datetime(rows["observed_date"], format="%Y-%m-%d")
+            if observed.isna().any() or (observed >= rows["available_date"]).any():
+                raise DataError("Market cap observed_date must precede available_date in caps.csv")
         panel = rows.pivot(index=date_column, columns="coin_id", values=value)
         return panel.sort_index().loc[first_day:end].astype(float)
 

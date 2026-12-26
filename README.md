@@ -112,6 +112,10 @@ print(run_backtest(config))
 
 Les [paires Binance référencées par CoinGecko](https://docs.coingecko.com/reference/exchanges-id-tickers) sont filtrées sur USDT. Les [clôtures spot](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints) proviennent de Binance. Pour les [capitalisations historiques](https://docs.coingecko.com/demo/reference/coins-id-market-chart), la collecte demande 365 jours, conserve les observations à minuit UTC et ajoute par prudence un jour à la date de mesure `observed_date` pour obtenir `available_date`. Une information nécessaire absente provoque une `DataError`.
 
+Si une décision nécessite des capitalisations hors de cette fenêtre, le mode API refuse la période avant la collecte. Les stratégies purement fondées sur les prix et les fichiers CSV historiques ne sont pas soumis à cette limite. Si la colonne facultative `observed_date` figure dans les CSV de capitalisations, sa date doit précéder `available_date`.
+
+La collecte évite les requêtes de capitalisation des actifs trop récemment cotés pour être éligibles à un quelconque rebalancement du scénario. Leurs prix et leurs métadonnées restent enregistrés. Pour rejouer une configuration différente, vérifier que les CSV couvrent aussi son univers, ses dates de décision et ses besoins en historique.
+
 La résolution des paires actuelles peut exclure les actifs radiés. Quand un relevé thématique précise la colonne `pair`, la collecte réutilise les paires USDT enregistrées. Une paire ambiguë ou un changement de paire sur la période provoque une `DataError`.
 
 ### Observer la composition d’un thème

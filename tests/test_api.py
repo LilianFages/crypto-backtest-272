@@ -89,6 +89,10 @@ class TestApiSource(TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.folder = Path(temp.name) / "download"
+        # Keep the mock historical-data window independent of the test execution date.
+        clock = patch("src.data.api_source.utc_today", return_value=pd.Timestamp("2026-03-10"))
+        clock.start()
+        self.addCleanup(clock.stop)
         self.config = {
             "source": "api", "directory": self.folder,
             "start": "2026-03-01", "end": "2026-03-03",
@@ -239,3 +243,72 @@ class TestApiSource(TestCase):
         with self.assertRaisesRegex(DataError, "replay"):
             run_backtest(self.config)
         self.assertEqual(original.read_text(encoding="utf-8"), "existing prices")
+
+    def test_out_of_window_market_cap_fails_without_network(self):
+        self.config.update(start="2025-03-01", end="2025-03-03")
+        with self.assertRaisesRegex(DataError, "365-day"):
+            run_backtest(self.config)
+        self.cg.get_exchanges_tickers_by_id.assert_not_called()
+        self.binance.get_klines.assert_not_called()
+        self.assertFalse(self.folder.exists())
+
+    def test_unfinished_utc_day_fails_before_download(self):
+        self.config["end"] = "2026-03-10"
+        with self.assertRaisesRegex(DataError, "completed UTC day"):
+            run_backtest(self.config)
+        self.cg.get_exchanges_tickers_by_id.assert_not_called()
+        self.binance.get_klines.assert_not_called()
+
+    @patch("src.data.coingecko.sleep")
+    def test_late_listing_without_caps_does_not_block_initial_allocation(self, sleep):
+        self.binance.get_klines.side_effect = [
+            [candle("2026-01-01", 100)], [candle("2026-03-02", 100)],
+        ]
+        self.binance.get_historical_klines.side_effect = [
+            [candle("2026-02-28", 100), candle("2026-03-01", 100),
+             candle("2026-03-02", 110), candle("2026-03-03", 99)],
+            [candle("2026-03-02", 100), candle("2026-03-03", 100)],
+        ]
+        self.cg.get_coin_market_chart_by_id.return_value = {
+            "market_caps": [[milliseconds("2026-02-27"), 300]]
+        }
+        live = run_backtest(self.config)
+        self.assertEqual(live.target_weights.columns.tolist(), ["bitcoin"])
+        self.cg.get_coin_market_chart_by_id.assert_called_once_with("bitcoin", "usd", 365)
+        replay = run_backtest({**self.config, "source": "csv"})
+        pd.testing.assert_series_equal(live.track_record, replay.track_record, check_exact=True)
+
+    @patch("src.data.coingecko.sleep")
+    def test_late_listing_enters_at_first_eligible_decision(self, sleep):
+        self.config["frequency"] = "daily"
+        self.binance.get_klines.side_effect = [
+            [candle("2026-01-01", 100)], [candle("2026-03-02", 100)],
+        ]
+        self.binance.get_historical_klines.side_effect = [
+            [candle("2026-02-28", 100), candle("2026-03-01", 100),
+             candle("2026-03-02", 110), candle("2026-03-03", 99)],
+            [candle("2026-03-02", 100), candle("2026-03-03", 100)],
+        ]
+        self.cg.get_coin_market_chart_by_id.side_effect = [
+            {"market_caps": [[milliseconds(day), 300]
+                             for day in ("2026-02-27", "2026-02-28", "2026-03-01")]},
+            {"market_caps": [[milliseconds("2026-03-01"), 100]]},
+        ]
+        live = run_backtest(self.config)
+        self.assertEqual(live.target_weights["ethereum"].tolist(), [0, 0, 0.25])
+
+    def test_old_period_is_allowed_for_price_only_rules(self):
+        self.config.update(start="2025-03-01", end="2025-03-03")
+        self.config["strategy"] = {
+            "signal": {"name": "momentum", "days": 1},
+            "top_n": 2, "weighting": {"name": "equal"},
+        }
+        self.binance.get_klines.return_value = [candle("2025-01-01", 100)]
+        self.binance.get_historical_klines.side_effect = None
+        self.binance.get_historical_klines.return_value = [
+            candle(str(day.date()), 100 + i)
+            for i, day in enumerate(pd.date_range("2025-02-27", "2025-03-03"))
+        ]
+        result = run_backtest(self.config)
+        self.assertEqual(result.target_weights.iloc[0].tolist(), [0.5, 0.5])
+        self.cg.get_coin_market_chart_by_id.assert_not_called()

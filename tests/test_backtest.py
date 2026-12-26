@@ -217,3 +217,34 @@ class TestBacktest(TestCase):
         result = run_backtest(self.config)
         self.assertEqual(result.target_weights.shape, (1, 2))
         self.assertEqual(result.target_weights.iloc[0].tolist(), [0.5, 0.5])
+
+    def test_universe_and_date_types_are_checked(self):
+        for change in [
+            {"start": ["2026-03-01"]},
+            {"start": pd.Timestamp("2026-03-01 12:00")},
+            {"end": pd.Timestamp("2026-03-15", tz="UTC")},
+            {"universe": {"coins": ["coin_a", 2]}},
+            {"universe": {"coins": ["coin_a", " "]}},
+            {"universe": {"theme": 1}},
+        ]:
+            with self.subTest(change=change), self.assertRaises(ConfigError):
+                run_backtest({**self.config, **change})
+
+    def test_csv_cap_observation_date_cannot_be_in_the_future(self):
+        path = self.path / "caps.csv"
+        caps = pd.read_csv(path)
+        dates = pd.to_datetime(caps["available_date"])
+        caps["observed_date"] = (dates - pd.Timedelta(days=1)).dt.strftime("%Y-%m-%d")
+        caps.to_csv(path, index=False)
+        run_backtest(self.config)
+        caps.loc[caps["available_date"] == "2026-02-28", "observed_date"] = "2026-03-02"
+        caps.to_csv(path, index=False)
+        with self.assertRaisesRegex(DataError, "observed_date"):
+            run_backtest(self.config)
+
+    def test_duplicate_daily_close_is_rejected(self):
+        path = self.path / "prices.csv"
+        prices = pd.read_csv(path)
+        pd.concat([prices, prices.iloc[[0]]]).to_csv(path, index=False)
+        with self.assertRaises(DataError):
+            run_backtest(self.config)

@@ -1,6 +1,7 @@
 """Convert the public dictionary into validated objects, once per scenario."""
 
 from dataclasses import dataclass
+from datetime import date
 from math import isfinite
 
 import pandas as pd
@@ -31,7 +32,13 @@ class Scenario:
         try:
             params = config.copy()
             for field in ("start", "end"):
-                params[field] = pd.to_datetime(params[field], format="%Y-%m-%d")
+                value = params[field]
+                if not isinstance(value, (str, date)):
+                    raise ConfigError(f"{field} must be a date (YYYY-MM-DD)")
+                day = pd.to_datetime(value, format="%Y-%m-%d")
+                if pd.isna(day) or day.tz is not None or day != day.normalize():
+                    raise ConfigError(f"{field} must denote a UTC calendar day (YYYY-MM-DD)")
+                params[field] = day
             source = params["source"]
             if source not in SOURCES:
                 raise ConfigError(f"Source {source!r} unavailable. Installed: {list(SOURCES)}")
@@ -50,9 +57,17 @@ class Scenario:
             raise ConfigError("risk_free_rate must exceed -1")
         if type(self.min_history) is not int or self.min_history < 1:
             raise ConfigError("min_history must be a positive number of closes")
+        if not isinstance(self.universe, dict):
+            raise ConfigError("Universe must be a dictionary")
         if set(self.universe) == {"coins"}:
             coins = self.universe["coins"]
-            if not isinstance(coins, list) or not coins or len(set(coins)) != len(coins):
-                raise ConfigError("Provide a non-empty list of distinct coins")
-        elif set(self.universe) != {"theme"} or not self.universe["theme"]:
+            if (not isinstance(coins, list) or not coins
+                    or any(not isinstance(coin, str) or not coin.strip() for coin in coins)
+                    or len(set(coins)) != len(coins)):
+                raise ConfigError("Provide a non-empty list of distinct coin IDs (strings)")
+        elif set(self.universe) == {"theme"}:
+            theme = self.universe["theme"]
+            if not isinstance(theme, str) or not theme.strip():
+                raise ConfigError("Provide a theme ID (string)")
+        else:
             raise ConfigError("Specify either coins or one theme")
