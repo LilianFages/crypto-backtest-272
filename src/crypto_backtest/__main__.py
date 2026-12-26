@@ -1,6 +1,6 @@
 """Run from the repository root with python -m crypto_backtest."""
 
-from .backtest import run_backtest
+from . import run_backtest
 
 
 def main():

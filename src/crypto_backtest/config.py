@@ -5,12 +5,13 @@ from math import isfinite
 
 import pandas as pd
 
-from .csv_source import CsvSource
-from .data import DataSource
+from .data.api_source import ApiSource
+from .data.csv_source import CsvSource
+from .data.market import DataSource
 from .exceptions import ConfigError
-from .strategy import Strategy
+from .strategies.strategy import Strategy
 
-SOURCES = {"csv": CsvSource}
+SOURCES = {"csv": CsvSource, "api": ApiSource}
 
 
 @dataclass(frozen=True)

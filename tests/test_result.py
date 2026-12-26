@@ -4,7 +4,7 @@ from unittest import TestCase
 
 import pandas as pd
 
-from crypto_backtest.result import BacktestResult
+from crypto_backtest.backtest.result import BacktestResult
 
 
 class TestResult(TestCase):

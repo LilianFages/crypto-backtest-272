@@ -2,8 +2,8 @@
 
 import pandas as pd
 
-from .config import Scenario
-from .exceptions import ConfigError
+from ..config import Scenario
+from ..exceptions import ConfigError
 from .portfolio import Portfolio
 from .result import BacktestResult
 

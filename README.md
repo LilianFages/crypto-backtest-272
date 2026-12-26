@@ -1,30 +1,21 @@
 # Crypto Backtest 272
 
-Prototype de travail pour le projet de POO du M2 272. On change de scénario avec un dictionnaire et on ajoute une règle en écrivant une classe. La simulation long-only tourne sur un calendrier quotidien UTC.
+Simulation quotidienne de portefeuilles crypto long-only. Une même fonction calcule un indice de marché, un indice thématique ou une stratégie quantitative à partir d’un dictionnaire de configuration.
 
-**État de la version 0.1** — Le moteur, les règles, les quatre exports et les tests fonctionnent sur des CSV **fictifs**. Le connecteur direct CoinGecko + Binance est à développer. La version actuelle ne satisfait donc pas encore tout le sujet. Elle ne contient aucune performance de marché.
+## Installation et exécution
 
-**Première lecture** • [Note illustrée de 8 pages](docs/Architecture_POO_272.pdf) · [Plan de travail du binôme](docs/plan.md) · [Installation et Git](docs/git.md) · [Conception](docs/architecture.md) · [Collecte à développer](docs/collecte.md)
-
-## Démarrer avec Git Bash sous Windows
-
-Depuis la racine du projet, au niveau de `pyproject.toml`, avec Python 3.10 ou plus récent.
+Depuis la racine du dépôt, avec Python 3.10 ou plus récent et un environnement virtuel actif.
 
 ```bash
-python -m venv .venv
-source .venv/Scripts/activate
 python -m pip install -e .
-python -m unittest discover -s tests -v
+python -m unittest discover -s tests
 python -m crypto_backtest
+python examples/compare.py
 ```
 
-Sous Linux ou macOS, activer avec `source .venv/bin/activate`. Pour utiliser pytest, installer `python -m pip install -e ".[dev]"` puis lancer `python -m pytest -q`. Dans VS Code, choisir l’interpréteur Python de `.venv`.
+La démonstration utilise des CSV fictifs et fonctionne hors ligne. Les trois premiers niveaux sont 100, 105 et 99,50. Le script de comparaison exécute quatre configurations avec les mêmes dates, les mêmes fichiers et la même fréquence.
 
-Le cas témoin doit commencer à **100**, puis passer à **105** et **99,50**. Les trois allocations ont lieu les 1er, 8 et 15 mars. Le dernier niveau est **102,071429**. Les CSV sont écrits dans `outputs/demo/`.
-
-## Point d’entrée et scénarios reproductibles
-
-Par exemple, dans une session Python lancée à la racine, on peut simuler un indice de marché avec un plafond de 50 %.
+## Exemple
 
 ```python
 from crypto_backtest import run_backtest
@@ -47,75 +38,69 @@ config = {
     },
 }
 
-# 1. Indice de marché plafonné
-market = run_backtest(config)
-print(market)
-market.to_csv("outputs/market")
+result = run_backtest(config)
+print(result)
+result.to_csv("outputs/market")
 ```
 
-### Comparer quatre scénarios
-
-Le script [examples/compare.py](examples/compare.py) utilise les mêmes dates, la même fréquence et les mêmes CSV pour quatre configurations du moteur. Lancer `python examples/compare.py` à la racine pour afficher les résultats et produire quatre dossiers dans `outputs/`.
-
-| Dossier | Univers | Classement | Pondération | Base 100 finale |
-|---|---|---|---|---:|
-| market | Liste | Top 3 en capitalisation | Capitalisation, plafond 50 % | 102,07 |
-| thematic | Thème fictif | Top 3 en capitalisation | Égale | 100,67 |
-| quant | Liste | Top 2 en momentum sur 3 jours | Inverse de la volatilité sur 3 jours | 99,00 |
-| combined | Thème fictif | 2 volatilités les plus faibles sur 3 jours | Égale, plafond 60 % | 101,50 |
-
-Ces chiffres servent à vérifier l’installation. Plusieurs paramètres varient simultanément entre les lignes. Pour attribuer un écart de performance à une règle précise, garder tous les autres paramètres identiques.
-
-### Dictionnaire de configuration
-
-| Clé | Contrat |
+| Paramètre | Valeurs et conventions |
 |---|---|
-| `start`, `end` | Dates ISO incluses. Au moins 3 dates pour obtenir 2 rendements et estimer une volatilité empirique. |
-| `source`, `directory` | `"csv"` et un chemin vers les données. Le chemin relatif dépend du répertoire d’exécution. `"api"` reste à ajouter. |
-| `universe` | Une liste `coins` d’identifiants CoinGecko sans doublons **ou** un `theme`. `demo_defi` est une catégorie synthétique. |
-| `frequency` | `daily`, `weekly` tous les 7 jours depuis le début, ou `monthly` le premier jour du mois. La première date est toujours investie. |
-| `initial_value` | Valeur de départ positive, 100 par défaut. La courbe normalisée commence à 100 quelle que soit cette valeur. |
-| `min_history` | Minimum de clôtures consécutives, 30 par défaut, 3 pour la démonstration courte. |
-| `risk_free_rate` | Taux annuel effectif en décimal, 0 par défaut. |
-| `strategy.signal` | `market_cap`, `momentum` ou `low_vol`. Pour les deux derniers, `days` vaut 30 par défaut. |
-| `strategy.top_n` | Entier positif. Si moins de N actifs sont éligibles, retenir tous les éligibles et revérifier la faisabilité du plafond. |
-| `strategy.weighting` | `market_cap`, `equal` ou `inverse_vol` avec `days` optionnel, 30 par défaut. |
-| `strategy.constraints` | Liste facultative, dans l’ordre d’application. Le plafond `max_weight` demande `limit` en fraction. |
+| `start`, `end` | Dates UTC incluses au format AAAA-MM-JJ. Trois niveaux au minimum pour estimer la volatilité. |
+| `source`, `directory` | `csv` pour lire un dossier local ou `api` pour y enregistrer une nouvelle collecte. |
+| `universe` | Liste d’identifiants CoinGecko sous `coins`. En CSV, possibilité de choisir `{"theme": "demo_defi"}` avec des compositions datées. |
+| `frequency` | Première date investie, puis `daily`, `weekly` tous les sept jours ou `monthly` le premier jour du mois. |
+| `initial_value`, `risk_free_rate` | Valeur initiale positive, 100 par défaut. Taux annuel effectif en décimal, 0 par défaut. |
+| `min_history` | 30 clôtures consécutives par défaut. Une fenêtre de L rendements exige au moins L+1 prix. |
+| `signal`, `top_n` | Les N meilleurs scores parmi les actifs éligibles. Classement par `market_cap`, `momentum` ou `low_vol`. |
+| `weighting` | `market_cap`, `equal` ou `inverse_vol`. Pour les règles qui utilisent des rendements, `days` vaut 30 par défaut. |
+| `constraints` | Liste facultative. `max_weight` redistribue l’excédent au prorata des autres poids. Un plafond incompatible avec un investissement intégral lève `ConfigError`. |
 
-### Lire les quatre sorties
+Le fichier [examples/compare.py](examples/compare.py) illustre la sélection par thème, la pondération inverse à la volatilité et les combinaisons de règles.
 
-- `track_record.csv` regroupe la valeur brute `value` et la courbe `base_100`.
-- `target_weights.csv` contient les allocations aux seules dates de transaction.
-- `effective_weights.csv` suit les poids tous les jours, après une éventuelle transaction. Un poids nul indique un actif non détenu. Seuls les actifs sélectionnés au moins une fois sont représentés.
-- `metrics.csv` fournit rendement total, rendement annualisé géométrique, volatilité annualisée, Sharpe et maximum drawdown signé. Les rendements sont des fractions. Une volatilité nulle rend le Sharpe indéfini (`NaN`).
+## Données de marché
 
-## Lire le code
+```bash
+python examples/live.py
+```
 
-1. Commencer par [la simulation](src/crypto_backtest/backtest.py). La boucle valorise les anciennes positions, puis applique la nouvelle cible les jours prévus.
-2. Lire [Portfolio](src/crypto_backtest/portfolio.py), puis [Strategy](src/crypto_backtest/strategy.py) et [ses règles](src/crypto_backtest/rules.py).
-3. Examiner [les données](src/crypto_backtest/data.py) et [la source CSV](src/crypto_backtest/csv_source.py). La stratégie reçoit seulement une fenêtre d’observations disponibles.
-4. Regarder [la configuration](src/crypto_backtest/config.py), [le résultat](src/crypto_backtest/result.py) et [les tests](tests/).
+L’exemple télécharge les données de Bitcoin, Ethereum et Solana sur les 30 derniers jours UTC terminés, avec un historique de préparation. Il espace les appels CoinGecko, enregistre les données dans `data/<horodatage>/`, puis vérifie que la relecture CSV reproduit les courbes, les poids et les indicateurs. Compter au moins 38 secondes de collecte. Les fichiers déjà enregistrés sont conservés.
 
-La [note de conception](docs/architecture.md) explique les conventions et la répartition des responsabilités. Le [plan de collecte](docs/collecte.md) décrit le développement restant pour les API et les limites des données. Le [guide Git Bash](docs/git.md) détaille les premières commandes à deux.
-
-## Ajouter une règle
-
-Dans `rules.py`, une nouvelle classe enregistre son nom à l’import du module, sur le modèle de l’exercice EOD de S4. Pour sélectionner les plus faibles rendements de la veille, on peut écrire la classe suivante.
+Pour rejouer une collecte depuis la racine, sans requête réseau, on peut lire la dernière configuration enregistrée.
 
 ```python
-@register(SIGNALS, "reversal_1d")
-class Reversal(Signal):
-    days = 1
+import json
+from pathlib import Path
+from crypto_backtest import run_backtest
 
-    def score(self, history):
-        prices = history.prices
-        return 1 - prices.iloc[-1] / prices.iloc[-2]
+path = max(Path("data").glob("*/replay.json"))
+config = json.loads(path.read_text(encoding="utf-8"))
+print(run_backtest(config))
 ```
 
-La configuration devient `"signal": {"name": "reversal_1d"}`. Un score élevé est toujours prioritaire. L’algorithme de simulation reste identique. Une règle qui utilise des capitalisations déclare `needs_caps = True`. Une nouvelle pondération implémente `Weighting.compute`, une contrainte implémente `Constraint.apply`. Les colonnes de scores et les poids rendus sont contrôlés par `Strategy`.
+| Table | Colonnes requises |
+|---|---|
+| `assets.csv` | `coin_id, pair, first_close` |
+| `prices.csv` | `date, coin_id, close` |
+| `caps.csv` | `available_date, coin_id, cap_usd` si la sélection ou la pondération utilise les capitalisations |
+| `themes.csv` | `as_of, theme, coin_id` pour un thème. Chaque relevé contient sa composition complète. |
 
-## Références de l’enseignement
+Les [paires Binance référencées par CoinGecko](https://docs.coingecko.com/reference/exchanges-id-tickers) sont filtrées sur USDT. Les [clôtures spot](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints) proviennent de Binance. Pour les [capitalisations historiques](https://docs.coingecko.com/demo/reference/coins-id-market-chart), la collecte demande 365 jours, conserve les observations à minuit UTC et ajoute par prudence un jour à la date de mesure `observed_date` pour obtenir `available_date`. Une information nécessaire absente provoque une `DataError`.
 
-- [Sujet du projet, p. 1 à 5](https://github.com/BenjaminMat/Dauphine_2026_OOP_272/blob/f329d126b14dc2a935497eff80e46d92c2a40f55/_exam/projet_POO_2026.pdf) et [helper fourni](https://github.com/BenjaminMat/Dauphine_2026_OOP_272/blob/f329d126b14dc2a935497eff80e46d92c2a40f55/_exam/project_helper.py).
-- [TP de backtest corrigé en S3](https://github.com/BenjaminMat/Dauphine_2026_OOP_272/blob/main/exercise/s3/corrected_version/s3_implementing_object_for_backtesting_corrected.py), [registre de S4](https://github.com/BenjaminMat/Dauphine_2026_OOP_272/blob/main/exercise/s4/eod-exercise-corrected/instrument/instruments.py) et [démo de package de S5](https://github.com/BenjaminMat/Dauphine_2026_OOP_272/blob/main/theory/s5_demo_project.py).
+Le mode API utilise un panier explicite de paires actuelles. Il peut donc exclure les actifs radiés. La simulation thématique repose sur le dernier relevé connu à la date de décision. La collecte automatique des compositions thématiques reste à développer.
 
+## Méthode et résultats
+
+À la clôture J, les positions de la veille reçoivent le rendement du jour. Aux dates de transaction, la stratégie exploite les données disponibles jusqu’à J−1 et applique sa cible à la clôture J. Le premier rendement de cette cible est celui de J à J+1. Les quantités sont fractionnaires, sans frais. Les poids dérivent entre deux transactions.
+
+- `track_record.csv` contient la valeur du portefeuille et la série en base 100.
+- `target_weights.csv` contient les cibles aux dates de transaction.
+- `effective_weights.csv` contient les poids quotidiens après transaction éventuelle.
+- `metrics.csv` regroupe le rendement total, le rendement annualisé géométrique, la volatilité annualisée, le Sharpe et le maximum drawdown signé. L’annualisation repose sur 365 jours. Le Sharpe est indéfini en cas de volatilité nulle.
+
+## Organisation
+
+- [data](src/crypto_backtest/data) charge et valide les séries historiques.
+- [strategies](src/crypto_backtest/strategies) compose un signal, une sélection, une pondération et des contraintes.
+- [backtest](src/crypto_backtest/backtest) gère le calendrier, le portefeuille et les résultats.
+
+Pour ajouter un signal, créer une sous-classe de `Signal` dans [signals.py](src/crypto_backtest/strategies/signals.py), définir `score(history)` et l’enregistrer avec `@register(SIGNALS, "nom")`. Un score plus élevé est prioritaire. La règle précise son besoin en prix avec `days` et en capitalisations avec `needs_caps`. Le moteur reste inchangé.

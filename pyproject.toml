@@ -4,11 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "crypto-backtest-272"
-version = "0.1.0"
+version = "0.2.0"
 description = "Daily long-only crypto backtests for the Dauphine 272 OOP project"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["pandas>=2.2"]
+dependencies = [
+    "pandas>=2.2,<4",
+    "requests>=2.31,<3",
+    "pycoingecko>=3.2,<4",
+    "python-binance>=1.0.29,<2",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

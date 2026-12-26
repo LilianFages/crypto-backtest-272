@@ -5,17 +5,12 @@ from math import isclose, isfinite
 
 import pandas as pd
 
-from .data import History
-from .exceptions import ConfigError, DataError
-from .rules import CONSTRAINTS, SIGNALS, WEIGHTINGS, Constraint, Signal, Weighting
-
-
-def build_rule(registry: dict, spec: dict):
-    params = spec.copy()
-    name = params.pop("name")
-    if name not in registry:
-        raise ConfigError(f"Unknown rule {name!r}. Choose from {list(registry)}")
-    return registry[name](**params)
+from ..data.market import History
+from ..exceptions import ConfigError, DataError
+from .constraints import Constraint
+from .registry import CONSTRAINTS, SIGNALS, WEIGHTINGS, build_rule
+from .signals import Signal
+from .weighting import Weighting
 
 
 @dataclass

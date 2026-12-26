@@ -6,7 +6,7 @@ from math import isfinite
 
 import pandas as pd
 
-from .exceptions import DataError
+from ..exceptions import DataError
 
 
 def positive_values(values: pd.Series, label: str) -> pd.Series:

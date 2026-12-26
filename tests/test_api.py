@@ -1,0 +1,171 @@
+"""Exercise the data providers without a network connection or API credentials."""
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+import pandas as pd
+from requests.exceptions import Timeout
+
+from crypto_backtest import run_backtest
+from crypto_backtest.data.binance import daily_closes
+from crypto_backtest.data.coingecko import CoinGecko
+from crypto_backtest.exceptions import DataError
+
+
+def milliseconds(date):
+    return int(pd.Timestamp(date, tz="UTC").timestamp() * 1000)
+
+
+def candle(day, close):
+    start = milliseconds(day)
+    return [start, "0", "0", "0", str(close), "0", start + 86_400_000 - 1]
+
+
+class TestProviders(TestCase):
+    def setUp(self):
+        client = patch("crypto_backtest.data.coingecko.CoinGeckoAPI")
+        self.cg = client.start().return_value
+        self.addCleanup(client.stop)
+        self.provider = CoinGecko()
+        self.start = pd.Timestamp("2026-03-01")
+        self.end = pd.Timestamp("2026-03-03")
+        self.btc = {"coin_id": "bitcoin", "base": "BTC", "target": "USDT"}
+
+    @patch("crypto_backtest.data.coingecko.sleep")
+    def test_second_page_and_quote_currency(self, sleep):
+        tickers = self.cg.get_exchanges_tickers_by_id
+        tickers.side_effect = [
+            {"tickers": [dict(self.btc, target="EUR")] * 100},
+            {"tickers": [self.btc]},
+        ]
+        self.assertEqual(self.provider.pairs_for(["bitcoin"]), {"bitcoin": "BTCUSDT"})
+        tickers.assert_called_with("binance", page=2)
+        sleep.assert_called_once()
+
+    def test_unknown_pair_is_an_error(self):
+        self.cg.get_exchanges_tickers_by_id.return_value = {"tickers": [self.btc]}
+        with self.assertRaisesRegex(DataError, "ethereum"):
+            self.provider.pairs_for(["ethereum"])
+
+    def test_caps_use_only_midnight_observations_and_allow_for_publication(self):
+        self.cg.get_coin_market_chart_by_id.return_value = {
+            "market_caps": [
+                [milliseconds("2026-02-28"), 700],
+                [milliseconds("2026-03-01"), 800],
+                [milliseconds("2026-03-01 10:00"), 999],
+            ]
+        }
+        caps = self.provider.market_caps("bitcoin", self.start, self.end)
+        self.assertEqual(caps["cap_usd"].tolist(), [700, 800])
+        self.assertEqual(caps["available_date"].tolist(), [self.start, pd.Timestamp("2026-03-02")])
+
+    def test_historical_caps_outside_coverage(self):
+        self.cg.get_coin_market_chart_by_id.return_value = {
+            "market_caps": [[milliseconds("2026-03-10"), 700]]
+        }
+        with self.assertRaisesRegex(DataError, "365"):
+            self.provider.market_caps("bitcoin", self.start, self.end)
+
+    def test_binance_gap_is_not_a_late_listing(self):
+        client = Mock()
+        client.get_klines.return_value = [candle("2026-03-01", 100)]
+        client.get_historical_klines.return_value = [candle("2026-03-02", 101), candle("2026-03-03", 102)]
+        with self.assertRaisesRegex(DataError, "BTCUSDT"):
+            daily_closes(client, "BTCUSDT", self.start, self.end)
+
+    def test_binance_accepts_late_listing(self):
+        client = Mock()
+        client.get_klines.return_value = [candle("2026-03-02", 101)]
+        client.get_historical_klines.return_value = [candle("2026-03-02", 101), candle("2026-03-03", 102)]
+        first, closes = daily_closes(client, "BTCUSDT", self.start, self.end)
+        self.assertEqual(first, pd.Timestamp("2026-03-02"))
+        self.assertEqual(closes.tolist(), [101, 102])
+
+
+class TestApiSource(TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name) / "download"
+        self.config = {
+            "source": "api", "directory": self.folder,
+            "start": "2026-03-01", "end": "2026-03-03",
+            "frequency": "weekly", "min_history": 1,
+            "universe": {"coins": ["bitcoin", "ethereum"]},
+            "strategy": {
+                "signal": {"name": "market_cap"}, "top_n": 2,
+                "weighting": {"name": "market_cap"},
+            },
+        }
+        for name, location in [
+            ("cg", "crypto_backtest.data.coingecko.CoinGeckoAPI"),
+            ("binance", "crypto_backtest.data.api_source.Client"),
+        ]:
+            client = patch(location)
+            setattr(self, name, client.start().return_value)
+            self.addCleanup(client.stop)
+        self.cg.get_exchanges_tickers_by_id.return_value = {"tickers": [
+            {"coin_id": "bitcoin", "base": "BTC", "target": "USDT"},
+            {"coin_id": "ethereum", "base": "ETH", "target": "USDT"},
+        ]}
+        self.binance.get_klines.return_value = [candle("2026-01-01", 90)]
+        self.binance.get_historical_klines.side_effect = [
+            [candle("2026-02-28", 100), candle("2026-03-01", 100),
+             candle("2026-03-02", 110), candle("2026-03-03", 99)],
+            [candle("2026-02-28", 100), candle("2026-03-01", 100),
+             candle("2026-03-02", 100), candle("2026-03-03", 100)],
+        ]
+
+    @patch("crypto_backtest.data.coingecko.sleep")
+    def test_real_format_to_csv_to_backtest(self, sleep):
+        self.cg.get_coin_market_chart_by_id.side_effect = [
+            {"market_caps": [[milliseconds("2026-02-27"), 300]]},
+            {"market_caps": [[milliseconds("2026-02-27"), 100]]},
+        ]
+        direct = run_backtest(self.config)
+        self.assertAlmostEqual(direct.target_weights.iloc[0]["bitcoin"], 0.75)
+        self.assertAlmostEqual(direct.value.iloc[1], 107.5)
+        self.assertAlmostEqual(direct.value.iloc[2], 99.25)
+        replay = run_backtest({**self.config, "source": "csv"})
+        pd.testing.assert_series_equal(direct.value, replay.value, check_exact=True)
+        pd.testing.assert_frame_equal(direct.target_weights, replay.target_weights)
+        pd.testing.assert_frame_equal(direct.effective_weights, replay.effective_weights)
+        self.assertEqual(direct.metrics, replay.metrics)
+        self.assertEqual(self.binance.get_historical_klines.call_count, 2)
+
+    def test_momentum_skips_capitalisations(self):
+        self.config["strategy"] = {
+            "signal": {"name": "momentum", "days": 1},
+            "top_n": 2, "weighting": {"name": "equal"},
+        }
+        self.binance.get_historical_klines.side_effect = None
+        self.binance.get_historical_klines.return_value = [
+            candle("2026-02-27", 98), candle("2026-02-28", 100), candle("2026-03-01", 100),
+            candle("2026-03-02", 110), candle("2026-03-03", 99),
+        ]
+        run_backtest(self.config)
+        self.cg.get_coin_market_chart_by_id.assert_not_called()
+        self.assertFalse((self.folder / "caps.csv").exists())
+
+    def test_timeout_preserves_cause_and_leaves_no_partial_download(self):
+        self.cg.get_exchanges_tickers_by_id.side_effect = Timeout("provider unavailable")
+        with self.assertRaises(DataError) as error:
+            run_backtest(self.config)
+        self.assertIsInstance(error.exception.__cause__, Timeout)
+        self.assertFalse(self.folder.exists())
+
+    def test_current_membership_cannot_be_applied_to_the_past(self):
+        self.config["universe"] = {"theme": "decentralized-finance-defi"}
+        with self.assertRaisesRegex(DataError, "dated membership"):
+            run_backtest(self.config)
+        self.cg.get_exchanges_tickers_by_id.assert_not_called()
+
+    def test_previous_download_is_preserved(self):
+        self.folder.mkdir()
+        original = self.folder / "prices.csv"
+        original.write_text("existing prices", encoding="utf-8")
+        with self.assertRaisesRegex(DataError, "replay"):
+            run_backtest(self.config)
+        self.assertEqual(original.read_text(encoding="utf-8"), "existing prices")

@@ -2,9 +2,11 @@ from unittest import TestCase
 
 import pandas as pd
 
-from crypto_backtest.data import History
+from crypto_backtest.data.market import History
 from crypto_backtest.exceptions import ConfigError, DataError
-from crypto_backtest.rules import InverseVolatility, LowVolatility, MaxWeight, Momentum
+from crypto_backtest.strategies.constraints import MaxWeight
+from crypto_backtest.strategies.signals import LowVolatility, Momentum
+from crypto_backtest.strategies.weighting import InverseVolatility
 
 
 class TestRules(TestCase):
