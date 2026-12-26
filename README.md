@@ -99,6 +99,29 @@ Le turnover à une transaction J est la moitié de la somme des écarts absolus 
 
 Il s'agit d'un modèle proportionnel simplifié, où le taux représente le coût global d'une rotation, sans prix d'exécution distincts, spread explicite, impact de marché ni glissement. L'investissement initial est exempt de coût et de turnover pour conserver une convention de départ commune en base 100. Les frais réels d'une plateforme et les frais sur chaque ordre peuvent différer.
 
+### Sensibilité aux paramètres
+
+```bash
+# Démonstration hors ligne
+uv run --locked python -m examples.sensitivity
+
+# Même univers et mêmes dates que l'étude quantitative de 2026
+uv run --locked python -m examples.sensitivity --real
+uv run --locked python -m examples.sensitivity --real --cost-bps 10
+```
+
+L'étude utilise exclusivement les CSV déjà conservés. Les quatre stratégies sont comparées pour trois fenêtres de rendements (7, 14 et 30 jours) et deux fréquences (hebdomadaire et mensuelle). Pour chaque combinaison, la même fenêtre est utilisée par le signal et, le cas échéant, la pondération inverse à la volatilité. L'historique minimum reste fixé à 31 clôtures pour tous les scénarios, y compris les indices de référence. Cela évite de changer le critère d'éligibilité des actifs lorsque la fenêtre d'estimation varie.
+
+Les 24 variantes quantitatives sont comparées à deux indices de marché (un par fréquence). Les autres paramètres sont inchangés : six actifs en entrée, trois retenus, dates du 1er février au 30 novembre 2026, taux sans risque nul, coût constant pour une exécution donnée. Les fenêtres de la démo fictive sont de 2, 3 et 7 rendements, sur la période du 28 février au 15 mars, pour couvrir au moins une échéance mensuelle.
+
+Le dossier `outputs/sensitivity_2026_0bps/` (ou `outputs/sensitivity_2026_10bps/`) contient :
+
+- `summary.csv` : 26 scénarios avec leurs paramètres, les cinq indicateurs, l'écart de rendement total au marché de même fréquence (`excess_return`, en décimal), le turnover annualisé, les coûts cumulés et le nombre de rééquilibrages programmés hors allocation initiale. La fenêtre 0 désigne un indice de marché sans estimation sur les rendements.
+- `track_records.csv` : les 26 courbes alignées en base 100.
+- `sensitivity.png` : sensibilité de l'écart au marché (points de pourcentage) et du turnover annualisé, avec la même échelle entre fréquences.
+
+Il s'agit d'une analyse de sensibilité sur un échantillon unique, pas d'une optimisation de paramètres ni d'une preuve de robustesse hors échantillon. Tous les scénarios sont conservés, sans sélection du meilleur résultat a posteriori.
+
 ### Visualiser les résultats
 
 Après avoir exécuté un ou plusieurs backtests, le script de visualisation lit les CSV de résultats. Il accepte un dossier contenant les exports d'un scénario, ou un dossier dont chaque sous-dossier contient un scénario sur les mêmes dates.
