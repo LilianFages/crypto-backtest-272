@@ -23,5 +23,5 @@ class Portfolio:
             turnover = float(target.sub(self.weights, fill_value=0).abs().sum() / 2)
         cost = self.value * self.cost_rate * turnover
         self.value -= cost
-        self.weights = target.copy()
+        self.weights = target[target > 0].copy()  # A zero weight is not a holding.
         return turnover, cost

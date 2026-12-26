@@ -45,7 +45,7 @@ def run_backtest(config: dict) -> BacktestResult:
         if day in schedule:
             history = data.history(day - DAY, n_prices)
             target = strategy.target_weights(history)
-            data.close(day, target.index)  # Cannot trade without an execution price.
+            data.close(day, target[target > 0].index)  # Execution price for invested assets.
             turnover, cost = portfolio.rebalance(target)
             rebalancing[day] = {"turnover": turnover, "cost": cost}
             targets[day] = target
@@ -54,10 +54,12 @@ def run_backtest(config: dict) -> BacktestResult:
         effective[day] = portfolio.weights.copy()
 
     # Missing weights mean "not held". Prices and caps are never filled with zero.
+    target_weights = pd.DataFrame(targets).T.fillna(0.0)
+    effective_weights = pd.DataFrame(effective).T.reindex(columns=target_weights.columns).fillna(0.0)
     return BacktestResult(
-        pd.Series(values, name="value"),
-        pd.DataFrame(targets).T.fillna(0.0),
-        pd.DataFrame(effective).T.fillna(0.0),
-        scenario.risk_free_rate,
-        pd.DataFrame.from_dict(rebalancing, orient="index"),
+        value=pd.Series(values, name="value"),
+        target_weights=target_weights,
+        effective_weights=effective_weights,
+        risk_free_rate=scenario.risk_free_rate,
+        rebalancing=pd.DataFrame.from_dict(rebalancing, orient="index"),
     )

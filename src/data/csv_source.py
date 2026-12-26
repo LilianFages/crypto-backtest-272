@@ -1,6 +1,5 @@
 """Read market data and dated compositions from a local directory."""
 
-from pathlib import Path
 
 import pandas as pd
 
@@ -9,9 +8,6 @@ from ..exceptions import DataError
 
 
 class CsvSource(DataSource):
-    def __init__(self, directory: str):
-        self.directory = Path(directory)
-
     def _read(self, filename: str, date_column: str) -> pd.DataFrame:
         table = pd.read_csv(self.directory / filename, dtype={"coin_id": str})
         table[date_column] = pd.to_datetime(table[date_column], format="%Y-%m-%d")

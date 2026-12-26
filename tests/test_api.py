@@ -49,6 +49,40 @@ class TestProviders(TestCase):
         with self.assertRaisesRegex(DataError, "ethereum"):
             self.provider.pairs_for(["ethereum"])
 
+    @patch("src.data.coingecko.sleep")
+    def test_malformed_ticker_pages_raise_package_error(self, sleep):
+        for response in ({}, {"tickers": None}, {"tickers": [{"coin_id": "bitcoin"}]},
+                         {"tickers": [dict(self.btc, base=123)]}):
+            self.cg.get_exchanges_tickers_by_id.return_value = response
+            with self.subTest(response=response), self.assertRaisesRegex(DataError, "ticker"):
+                self.provider.pairs_for(["bitcoin"])
+
+    @patch("src.data.coingecko.sleep")
+    def test_pagination_refuses_nonconsecutive_repeated_pages(self, sleep):
+        first = [dict(self.btc, target="EUR")] * 100
+        second = [dict(self.btc, target="GBP")] * 100
+        self.cg.get_exchanges_tickers_by_id.side_effect = [
+            {"tickers": first}, {"tickers": second}, {"tickers": first},
+        ]
+        with self.assertRaisesRegex(DataError, "Repeated"):
+            self.provider.pairs_for(["bitcoin"])
+
+    @patch("src.data.coingecko.sleep")
+    def test_malformed_cap_payload_raises_package_error(self, sleep):
+        for response in ({}, {"market_caps": [[None, 100]]},
+                         {"market_caps": [[milliseconds("2026-03-01"), "invalid"]]}):
+            self.cg.get_coin_market_chart_by_id.return_value = response
+            with self.subTest(response=response), self.assertRaisesRegex(DataError, "bitcoin"):
+                self.provider.market_caps("bitcoin", self.start, self.end)
+
+    def test_malformed_binance_candle_raises_package_error(self):
+        client = Mock()
+        client.get_klines.return_value = [candle("2026-03-01", 100)]
+        for response in (None, [[]], [candle("2026-03-01", "invalid")]):
+            client.get_historical_klines.return_value = response
+            with self.subTest(response=response), self.assertRaisesRegex(DataError, "BTCUSDT"):
+                daily_closes(client, "BTCUSDT", self.start, self.end)
+
     def test_caps_use_only_midnight_observations_and_allow_for_publication(self):
         self.cg.get_coin_market_chart_by_id.return_value = {
             "market_caps": [

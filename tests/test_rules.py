@@ -1,4 +1,5 @@
 from unittest import TestCase
+from unittest.mock import Mock
 
 import pandas as pd
 
@@ -6,7 +7,8 @@ from src.data.market import History
 from src.exceptions import ConfigError, DataError
 from src.strategies.constraints import MaxWeight
 from src.strategies.signals import LowVolatility, Momentum
-from src.strategies.weighting import InverseVolatility
+from src.strategies.strategy import Strategy
+from src.strategies.weighting import EqualWeight, InverseVolatility
 
 
 class TestRules(TestCase):
@@ -44,3 +46,39 @@ class TestRules(TestCase):
     def test_impossible_cap(self):
         with self.assertRaises(ConfigError):
             MaxWeight(0.30).apply(pd.Series([0.5, 0.3, 0.2]))
+
+    def test_cap_redistributes_only_to_positive_weights(self):
+        raw = pd.Series([0.8, 0.2, 0.0])
+        pd.testing.assert_series_equal(MaxWeight(0.5).apply(raw), pd.Series([0.5, 0.5, 0.0]))
+        with self.assertRaises(ConfigError):
+            MaxWeight(0.5).apply(pd.Series([1.0, 0.0]))
+
+    def test_invalid_signal_fails_with_data_error(self):
+        signal = Mock()
+        strategy = Strategy(2, signal, EqualWeight(), [])
+        for scores in ([1, 2], pd.Series([1.0, float("nan")], index=["a", "b"]),
+                       pd.Series(["x", "y"], index=["a", "b"]),
+                       pd.Series([1j, 2j], index=["a", "b"])):
+            with self.subTest(scores=scores), self.assertRaises(DataError):
+                signal.score.return_value = scores
+                strategy.target_weights(self.history)
+
+    def test_invalid_weighting_is_rejected_before_constraints(self):
+        weighting, constraint = Mock(), Mock()
+        strategy = Strategy(2, Momentum(2), weighting, [constraint])
+        for weights in ([0.5, 0.5], pd.Series([0.8, 0.8], index=["a", "b"]),
+                        pd.Series([-0.5, 1.5], index=["a", "b"]),
+                        pd.Series([float("nan"), 1.0], index=["a", "b"]),
+                        pd.Series(["0.5", "0.5"], index=["a", "b"])):
+            with self.subTest(weights=weights), self.assertRaises(ConfigError):
+                weighting.compute.return_value = weights
+                strategy.target_weights(self.history)
+        constraint.apply.assert_not_called()
+
+    def test_invalid_constraint_is_rejected_before_the_next_constraint(self):
+        bad, later = Mock(), Mock()
+        bad.apply.return_value = pd.Series([2.0, -1.0], index=["a", "b"])
+        strategy = Strategy(2, Momentum(2), EqualWeight(), [bad, later])
+        with self.assertRaises(ConfigError):
+            strategy.target_weights(self.history)
+        later.apply.assert_not_called()

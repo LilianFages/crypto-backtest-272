@@ -1,7 +1,6 @@
 """Collect market data for a fixed basket or a dated theme, then replay from CSV."""
 
 from contextlib import closing
-from pathlib import Path
 
 import pandas as pd
 from binance.client import Client
@@ -18,9 +17,6 @@ def utc_today() -> pd.Timestamp:
 
 
 class ApiSource(DataSource):
-    def __init__(self, directory: str):
-        self.directory = Path(directory)
-
     def load(self, universe, first_day, end, need_caps, decision_dates=None) -> MarketData:
         today = utc_today()
         if end >= today:
@@ -31,7 +27,7 @@ class ApiSource(DataSource):
         if need_caps and decision_dates and min(decision_dates) <= today - pd.Timedelta(days=365):
             raise DataError("First decision is outside the 365-day market cap window. Use archived CSV data.")
 
-        csv = CsvSource(self.directory)
+        csv_source = CsvSource(self.directory)
         pairs = None
         if "coins" in universe:
             coins = universe["coins"]
@@ -39,7 +35,7 @@ class ApiSource(DataSource):
         else:
             if not decision_dates:
                 raise DataError("A dated theme requires decision dates")
-            rows = csv.theme_rows(universe["theme"], decision_dates)
+            rows = csv_source.theme_rows(universe["theme"], decision_dates)
             coins = sorted(rows["coin_id"].unique())
             members = rows.groupby("as_of")["coin_id"].agg(list).to_dict()
             if "pair" in rows:
@@ -60,7 +56,7 @@ class ApiSource(DataSource):
             raise DataError(f"Cannot collect market data: {error}") from error
 
         # Use the same validation, date alignment and data types on every replay.
-        return csv.load(universe, first_day, end, need_caps, decision_dates)
+        return csv_source.load(universe, first_day, end, need_caps, decision_dates)
 
     @staticmethod
     def _recorded_pairs(rows) -> dict[str, str]:

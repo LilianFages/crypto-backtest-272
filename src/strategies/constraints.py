@@ -24,11 +24,12 @@ class MaxWeight(Constraint):
 
     def apply(self, weights):
         """Freeze capped assets, then allocate the remaining budget proportionally."""
-        if len(weights) * self.limit < 1 - 1e-12:
-            raise ConfigError(f"Cannot invest 100% in {len(weights)} coins at {self.limit} each")
+        # Proportional redistribution cannot allocate to a zero-weight asset.
+        remaining = weights[weights > 0].copy()
+        if len(remaining) * self.limit < 1 - 1e-12:
+            raise ConfigError(f"Cannot invest 100% in {len(remaining)} positive-weight coins at {self.limit} each")
 
         result = weights.copy()
-        remaining = weights.copy()
         budget = 1.0
         while not remaining.empty:
             proposed = remaining / remaining.sum() * budget

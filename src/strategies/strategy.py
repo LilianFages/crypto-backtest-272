@@ -13,6 +13,13 @@ from .signals import Signal
 from .weighting import Weighting
 
 
+def _finite_numeric(values: pd.Series) -> bool:
+    return (pd.api.types.is_numeric_dtype(values)
+            and not pd.api.types.is_complex_dtype(values)
+            and not values.isna().any()
+            and values.map(isfinite).all())
+
+
 @dataclass
 class Strategy:
     top_n: int
@@ -41,19 +48,26 @@ class Strategy:
         # L daily returns require L + 1 consecutive prices.
         return max(minimum, self.signal.days + 1, self.weighting.days + 1)
 
+    @staticmethod
+    def _check_weights(weights: pd.Series, selected: pd.Index) -> None:
+        if (not isinstance(weights, pd.Series) or not weights.index.is_unique
+                or set(weights.index) != set(selected) or not _finite_numeric(weights)
+                or (weights < 0).any() or not isclose(weights.sum(), 1)):
+            raise ConfigError("Expected long-only weights summing to one on the selection")
+
     def target_weights(self, history: History) -> pd.Series:
         scores = self.signal.score(history)
-        if not scores.index.is_unique or set(scores.index) != set(history.prices.columns):
+        if (not isinstance(scores, pd.Series) or not scores.index.is_unique
+                or set(scores.index) != set(history.prices.columns)):
             raise DataError("Expected one score per eligible coin")
-        if not scores.map(isfinite).all():
-            raise DataError("A score is missing or infinite")
+        if not _finite_numeric(scores):
+            raise DataError("Scores must be finite numeric values")
+
         # Alphabetical tie-break, also when the input columns are reordered.
         selected = scores.sort_index().nlargest(self.top_n).index
         weights = self.weighting.compute(history, selected)
+        self._check_weights(weights, selected)
         for constraint in self.constraints:
             weights = constraint.apply(weights)
-        if (not weights.index.is_unique or set(weights.index) != set(selected)
-                or not weights.map(isfinite).all()
-                or (weights < 0).any() or not isclose(weights.sum(), 1)):
-            raise ConfigError("Expected long-only weights summing to one on the selection")
+            self._check_weights(weights, selected)
         return weights

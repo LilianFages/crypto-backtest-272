@@ -3,6 +3,7 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from math import isfinite
+from pathlib import Path
 
 import pandas as pd
 
@@ -69,6 +70,9 @@ class MarketData:
 
 
 class DataSource(ABC):
+    def __init__(self, directory: str | Path):
+        self.directory = Path(directory)
+
     @abstractmethod
     def load(self, universe: dict, first_day: pd.Timestamp, end: pd.Timestamp,
              need_caps: bool, decision_dates: list[pd.Timestamp] | None = None) -> MarketData:

@@ -55,7 +55,7 @@ result.to_csv("outputs/market")
 | `min_history` | 30 clôtures consécutives par défaut. Une fenêtre de L rendements exige au moins L+1 prix. |
 | `signal`, `top_n` | Les N meilleurs scores parmi les actifs éligibles. Classement par `market_cap`, `momentum` ou `low_vol`. |
 | `weighting` | `market_cap`, `equal` ou `inverse_vol`. Pour les règles qui utilisent des rendements, `days` vaut 30 par défaut. |
-| `constraints` | Liste facultative. `max_weight` redistribue l’excédent au prorata des autres poids. Un plafond incompatible avec un investissement intégral lève `ConfigError`. |
+| `constraints` | Liste facultative. `max_weight` redistribue l’excédent au prorata des autres poids. La redistribution reste limitée aux poids positifs. Un plafond incompatible avec un investissement intégral lève `ConfigError`. |
 
 Le fichier [examples/compare.py](examples/compare.py) illustre la sélection par thème, la pondération inverse à la volatilité et les combinaisons de règles.
 
@@ -170,13 +170,13 @@ print(run_backtest(config))
 | `caps.csv` | `available_date, coin_id, cap_usd` si la sélection ou la pondération utilise les capitalisations |
 | `themes.csv` | `as_of, theme, coin_id` pour un thème. Chaque relevé contient sa composition complète. |
 
-Les [paires Binance référencées par CoinGecko](https://docs.coingecko.com/reference/exchanges-id-tickers) sont filtrées sur USDT. Les [clôtures spot](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints) proviennent de Binance. Pour les [capitalisations historiques](https://docs.coingecko.com/demo/reference/coins-id-market-chart), la collecte demande 365 jours, conserve les observations à minuit UTC et ajoute par prudence un jour à la date de mesure `observed_date` pour obtenir `available_date`. Une information nécessaire absente provoque une `DataError`.
+Les [paires Binance référencées par CoinGecko](https://docs.coingecko.com/reference/exchanges-id-tickers) sont filtrées sur USDT. Les [clôtures spot](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints) proviennent de Binance. Pour les [capitalisations historiques](https://docs.coingecko.com/demo/reference/coins-id-market-chart), la collecte demande 365 jours, conserve les observations à minuit UTC et ajoute par prudence un jour à la date de mesure `observed_date` pour obtenir `available_date`. Une information nécessaire absente ou une réponse API mal formée provoque une `DataError`.
 
 Si une décision nécessite des capitalisations hors de cette fenêtre, le mode API refuse la période avant la collecte. Les stratégies purement fondées sur les prix et les fichiers CSV historiques ne sont pas soumis à cette limite. Si la colonne facultative `observed_date` figure dans les CSV de capitalisations, sa date doit précéder `available_date`.
 
 La collecte évite les requêtes de capitalisation des actifs trop récemment cotés pour être éligibles à un quelconque rebalancement du scénario. Leurs prix et leurs métadonnées restent enregistrés. Pour rejouer une configuration différente, vérifier que les CSV couvrent aussi son univers, ses dates de décision et ses besoins en historique.
 
-La résolution des paires actuelles peut exclure les actifs radiés. Quand un relevé thématique précise la colonne `pair`, la collecte réutilise les paires USDT enregistrées. Une paire ambiguë ou un changement de paire sur la période provoque une `DataError`.
+La résolution des paires actuelles peut exclure les actifs radiés. Quand un relevé thématique précise la colonne `pair`, la collecte réutilise les paires USDT enregistrées. La résolution recherche les paires par pages jusqu'à avoir trouvé les actifs demandés. Une ambiguïté rencontrée dans les pages consultées ou un changement de paire dans les relevés utilisés provoque une `DataError`.
 
 ### Observer la composition d’un thème
 
@@ -219,7 +219,7 @@ Cette comparaison est descriptive et conditionnée à une sélection ex post : l
 
 ## Méthode et résultats
 
-À la clôture J, les positions de la veille reçoivent le rendement du jour. Aux dates de transaction, la stratégie exploite les données disponibles jusqu’à J−1 et applique sa cible à la clôture J après déduction des coûts éventuels. Le premier rendement de cette cible est celui de J à J+1. Les quantités sont fractionnaires. Les poids dérivent entre deux transactions.
+À la clôture J, les positions de la veille reçoivent le rendement du jour. Aux dates de transaction, la stratégie exploite les données disponibles jusqu’à J−1 et applique sa cible à la clôture J après déduction des coûts éventuels. Le premier rendement de cette cible est celui de J à J+1. Les quantités sont fractionnaires. Les poids dérivent entre deux transactions. Un poids nul n'est pas une position détenue ; il reste visible dans les exports.
 
 - `track_record.csv` contient la valeur du portefeuille et la série en base 100.
 - `target_weights.csv` contient les cibles aux dates de transaction.
@@ -237,7 +237,7 @@ Cette comparaison est descriptive et conditionnée à une sélection ex post : l
 | [backtest](src/backtest) | Le moteur organise le calendrier; `Portfolio` porte l'état investi et `BacktestResult` expose les résultats et leurs métriques. |
 | [examples](examples) | Scripts d'utilisation, comparaisons et figures. Ils utilisent le point d'entrée public. |
 
-Le registre de classes reprend l'idée du registre des instruments de l'exercice EOD (séance 4). Les classes abstraites définissent les méthodes attendues. La composition permet à une même stratégie d'utiliser différentes règles sans multiplier les sous-classes de stratégies.
+Le registre de classes reprend l'idée du registre des instruments de l'exercice EOD (séance 4). Les classes abstraites définissent les méthodes attendues. `DataSource` initialise aussi le chemin du dossier commun aux deux sources. La composition permet à une même stratégie d'utiliser différentes règles sans multiplier les sous-classes de stratégies.
 
 | Nouvelle règle | Classe à étendre | Méthode et décorateur |
 |---|---|---|
@@ -245,4 +245,4 @@ Le registre de classes reprend l'idée du registre des instruments de l'exercice
 | Pondération | `Weighting` | `compute(history, selected)`, `@register(WEIGHTINGS, "nom")` |
 | Contrainte | `Constraint` | `apply(weights)`, `@register(CONSTRAINTS, "nom")` |
 
-Un score plus élevé est prioritaire. Une règle de sélection ou de pondération indique son nombre de rendements requis avec `days` et son besoin en capitalisations avec `needs_caps`. La configuration suffit ensuite à choisir cette règle. Les tests injectent de nouvelles classes dans les registres et vérifient que le moteur les utilise sans changement.
+Un score plus élevé est prioritaire. La pondération puis chaque contrainte doivent renvoyer une série de poids finis, positifs ou nuls, dont la somme vaut un. Le moteur refuse une règle invalide avant toute transaction. Une règle de sélection ou de pondération indique son nombre de rendements requis avec `days` et son besoin en capitalisations avec `needs_caps`. La configuration suffit ensuite à choisir cette règle. Les tests injectent de nouvelles classes dans les registres et vérifient que le moteur les utilise sans changement.

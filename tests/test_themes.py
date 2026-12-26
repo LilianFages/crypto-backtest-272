@@ -28,6 +28,11 @@ class TestThemes(TestCase):
     def test_category_mapping(self):
         self.assertEqual(self.provider.categories(), {"layer-1": "Layer 1 (L1)"})
 
+    def test_malformed_category_raises_package_error(self):
+        self.api.get_coins_categories_list.return_value = [{"category_id": "layer-1", "name": None}]
+        with self.assertRaisesRegex(DataError, "category"):
+            self.provider.categories()
+
     def test_unknown_theme_does_not_trigger_a_market_request(self):
         with self.assertRaisesRegex(DataError, "Unknown"):
             self.provider.theme_members("wrong-id")

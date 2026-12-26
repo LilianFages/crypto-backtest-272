@@ -36,9 +36,14 @@ class CoinGecko:
         if not isinstance(rows, list) or not rows:
             raise DataError("Missing CoinGecko categories")
         try:
-            return {row["category_id"]: row["name"] for row in rows}
+            categories = {row["category_id"]: row["name"] for row in rows}
         except (KeyError, TypeError) as error:
             raise DataError("Invalid CoinGecko category") from error
+        if any(not isinstance(key, str) or not key.strip()
+               or not isinstance(name, str) or not name.strip()
+               for key, name in categories.items()):
+            raise DataError("Invalid CoinGecko category")
+        return categories
 
     def theme_members(self, theme: str) -> set[str]:
         """Collect today's member IDs. Current market caps are deliberately ignored."""
@@ -74,13 +79,27 @@ class CoinGecko:
         """Resolve CoinGecko IDs to Binance spot pairs, one page at a time."""
         pairs = {}
         page = 1
-        previous_page = None
+        seen_pages = set()
         while len(pairs) < len(coins):
             response = self._call(self.client.get_exchanges_tickers_by_id, "binance", page=page)
-            tickers = response["tickers"]
-            signature = [(t.get("coin_id"), t["base"], t["target"]) for t in tickers]
-            if signature == previous_page:
+            tickers = response.get("tickers") if isinstance(response, dict) else None
+            if not isinstance(tickers, list):
+                raise DataError(f"Invalid CoinGecko ticker page {page}")
+            try:
+                signature = [(t.get("coin_id"), t["base"], t["target"]) for t in tickers]
+                if any((coin is not None and not isinstance(coin, str))
+                       or not isinstance(base, str) or not base
+                       or not isinstance(quote, str) or not quote
+                       for coin, base, quote in signature):
+                    raise ValueError("Invalid coin ID, base or quote")
+            except (KeyError, TypeError, AttributeError, ValueError) as error:
+                raise DataError(f"Invalid CoinGecko ticker on page {page}: {error}") from error
+
+            # A set of ticker tuples detects a repeated page even if the order changes.
+            page_ids = frozenset(signature)
+            if page_ids in seen_pages:
                 raise DataError(f"Repeated CoinGecko ticker page {page}")
+            seen_pages.add(page_ids)
             for coin, base, quote in signature:
                 if coin in coins and quote == "USDT":
                     pair = base + quote
@@ -89,7 +108,6 @@ class CoinGecko:
                     pairs[coin] = pair
             if len(tickers) < 100:
                 break
-            previous_page = signature
             page += 1
 
         missing = sorted(set(coins) - pairs.keys())
@@ -117,8 +135,14 @@ class CoinGecko:
     def market_caps(self, coin: str, first_day, end) -> pd.DataFrame:
         """Use completed daily UTC observations. Allow one day for publication."""
         response = self._call(self.client.get_coin_market_chart_by_id, coin, "usd", 365)
-        caps = pd.DataFrame(response["market_caps"], columns=["timestamp", "cap_usd"])
-        stamps = pd.to_datetime(caps["timestamp"], unit="ms", utc=True).dt.tz_localize(None)
+        try:
+            caps = pd.DataFrame(response["market_caps"], columns=["timestamp", "cap_usd"])
+            stamps = pd.to_datetime(caps["timestamp"], unit="ms", utc=True).dt.tz_localize(None)
+            if stamps.isna().any():
+                raise ValueError("Missing timestamp")
+            caps["cap_usd"] = caps["cap_usd"].astype(float)
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as error:
+            raise DataError(f"Invalid historical caps for {coin}: {error}") from error
         # The last point can be an intraday observation. It is not a daily close.
         caps = caps[stamps == stamps.dt.normalize()].copy()
         caps["observed_date"] = stamps.loc[caps.index]
@@ -129,5 +153,5 @@ class CoinGecko:
         if caps["available_date"].duplicated().any():
             raise DataError(f"Duplicate capitalisation for {coin}")
         caps["coin_id"] = coin
-        caps["cap_usd"] = positive_values(caps["cap_usd"].astype(float), f"Market caps for {coin}")
+        caps["cap_usd"] = positive_values(caps["cap_usd"], f"Market caps for {coin}")
         return caps[["available_date", "coin_id", "cap_usd", "observed_date"]]

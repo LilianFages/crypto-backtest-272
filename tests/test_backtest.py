@@ -274,3 +274,27 @@ class TestBacktest(TestCase):
         pd.concat([prices, prices.iloc[[0]]]).to_csv(path, index=False)
         with self.assertRaises(DataError):
             run_backtest(self.config)
+
+    def test_zero_weight_does_not_require_execution_or_valuation_prices(self):
+        # The second asset is selected but has zero target weight; no trade or holding.
+        with patch.dict(WEIGHTINGS):
+            @register(WEIGHTINGS, "first_only")
+            class FirstOnly(Weighting):
+                def compute(self, history, selected):
+                    return pd.Series([1.0, 0.0], index=selected)
+
+            self.config["end"] = "2026-03-03"
+            self.config["strategy"] = {
+                "signal": {"name": "market_cap"}, "top_n": 2,
+                "weighting": {"name": "first_only"},
+            }
+            path = self.path / "prices.csv"
+            rows = pd.read_csv(path)
+            missing = (rows.coin_id == "coin_b") & (rows.date >= "2026-03-01")
+            rows[~missing].to_csv(path, index=False)
+            result = run_backtest(self.config)
+            self.assertEqual(result.target_weights["coin_b"].tolist(), [0])
+            self.assertEqual(result.effective_weights["coin_b"].tolist(), [0, 0, 0])
+            self.assertEqual(result.effective_weights["coin_a"].tolist(), [1, 1, 1])
+            for actual, expected in zip(result.track_record, [100, 110, 99]):
+                self.assertAlmostEqual(actual, expected)
