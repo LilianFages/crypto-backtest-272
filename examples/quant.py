@@ -1,11 +1,22 @@
 """Compare four long-only strategies with a capped market index."""
 
 import argparse
+from math import isfinite
 from pathlib import Path
 
 import pandas as pd
 
 from src import BacktestResult, run_backtest
+
+
+def real_study_config(directory=Path("data/quant_2026")):
+    directory = Path(directory)
+    return {
+        "start": "2026-02-01", "end": "2026-11-30",
+        "directory": directory, "source": "csv" if any(directory.glob("*.csv")) else "api",
+        "universe": {"coins": ["bitcoin", "ethereum", "solana", "ripple", "binancecoin", "dogecoin"]},
+        "frequency": "weekly", "min_history": 31,
+    }
 
 
 def compare(config: dict, days: int, top_n: int) -> dict[str, BacktestResult]:
@@ -49,18 +60,29 @@ def export(results: dict[str, BacktestResult], directory: Path) -> pd.DataFrame:
     return summary
 
 
+def cost_impact(gross, net) -> pd.DataFrame:
+    return pd.DataFrame({
+        name: {
+            "gross_return": gross[name].metrics["total_return"],
+            "net_return": result.metrics["total_return"],
+            "return_drag": gross[name].metrics["total_return"] - result.metrics["total_return"],
+            "annualized_turnover": result.annualized_turnover,
+            "total_cost": result.total_cost,
+        }
+        for name, result in net.items()
+    }).T
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--real", action="store_true", help="Use the 2026 market data set")
+    parser.add_argument("--cost-bps", type=float, default=0.0,
+                        help="Also compare net returns with this cost per unit of one-way turnover")
     args = parser.parse_args()
+    if not isfinite(args.cost_bps) or not 0 <= args.cost_bps < 10_000:
+        parser.error("--cost-bps must be in [0, 10000)")
     if args.real:
-        directory = Path("data/quant_2026")
-        config = {
-            "start": "2026-02-01", "end": "2026-11-30",
-            "directory": directory, "source": "csv" if any(directory.glob("*.csv")) else "api",
-            "universe": {"coins": ["bitcoin", "ethereum", "solana", "ripple", "binancecoin", "dogecoin"]},
-            "frequency": "weekly",
-        }
+        config = real_study_config()
         days, top_n = 30, 3
         output = Path("outputs/quant_2026")
         if config["source"] == "api":
@@ -83,6 +105,20 @@ def main():
     formats["sharpe"] = "{:.2f}".format
     print(summary.to_string(formatters=formats))
     print(f"Results saved in {output}")
+
+    if args.cost_bps > 0:
+        net_config = {**config, "source": "csv", "transaction_cost_bps": args.cost_bps}
+        net = compare(net_config, days, top_n)
+        net_output = output.with_name(f"{output.name}_net_{args.cost_bps:g}bps")
+        export(net, net_output)
+        impact = cost_impact(results, net)
+        impact.to_csv(net_output / "cost_impact.csv", index_label="strategy")
+        formats = {column: "{:.2%}".format for column in impact.columns}
+        formats["return_drag"] = lambda value: f"{100 * value:.2f} pp"
+        formats["total_cost"] = "{:.4f}".format
+        print(f"\nCost of {args.cost_bps:g} bps per unit of one-way turnover:")
+        print(impact.to_string(formatters=formats))
+        print(f"Net results saved in {net_output}")
 
 
 if __name__ == "__main__":

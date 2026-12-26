@@ -29,6 +29,7 @@ config = {
     "frequency": "weekly",
     "initial_value": 100,
     "risk_free_rate": 0.0,
+    "transaction_cost_bps": 0.0,
     "min_history": 3,
     "strategy": {
         "signal": {"name": "market_cap"},
@@ -50,6 +51,7 @@ result.to_csv("outputs/market")
 | `universe` | Liste d’identifiants CoinGecko sous `coins` ou thème avec compositions datées, par exemple `{"theme": "demo_defi"}`. Les deux formats fonctionnent en CSV et en API. |
 | `frequency` | Première date investie, puis `daily`, `weekly` tous les sept jours ou `monthly` le premier jour du mois. |
 | `initial_value`, `risk_free_rate` | Valeur initiale positive, 100 par défaut. Taux annuel effectif en décimal, 0 par défaut. |
+| `transaction_cost_bps` | Coût global par unité de turnover, en points de base, 0 par défaut. 10 correspond à 0,10 % pour une rotation intégrale. |
 | `min_history` | 30 clôtures consécutives par défaut. Une fenêtre de L rendements exige au moins L+1 prix. |
 | `signal`, `top_n` | Les N meilleurs scores parmi les actifs éligibles. Classement par `market_cap`, `momentum` ou `low_vol`. |
 | `weighting` | `market_cap`, `equal` ou `inverse_vol`. Pour les règles qui utilisent des rendements, `days` vaut 30 par défaut. |
@@ -79,9 +81,23 @@ La démo retient deux actifs avec une fenêtre de trois rendements. L’étude r
 
 En mode `--real`, le script lit `assets.csv`, `prices.csv` et `caps.csv` dans `data/quant_2026/`. Sans CSV dans ce dossier, l’indice de marché lance la collecte et les quatre autres stratégies réutilisent ces données. Un dossier incomplet déclenche une erreur. La fenêtre de 365 jours de CoinGecko limite la possibilité de refaire cette collecte. Pour reproduire exactement l’étude sur un autre poste, copier les trois CSV dans le même dossier local, ignoré par Git.
 
+Conserver ce jeu de CSV et le transmettre avec le projet aux personnes qui doivent reproduire l'étude. Un clone seul suffit pour exécuter les tests et les exemples fictifs, mais une nouvelle collecte API ne garantit pas de retrouver exactement les mêmes observations historiques.
+
 Les résultats sont enregistrés dans `outputs/quant_demo/` ou `outputs/quant_2026/`. Le fichier `summary.csv` regroupe les cinq indicateurs et `track_records.csv` aligne les courbes en base 100. Chaque sous-dossier contient aussi les poids cibles et les poids effectifs.
 
 L’univers de six actifs est fixé pour cette comparaison. Ce choix peut introduire un biais de survie et limite la portée des résultats à cet échantillon et à cette période.
+
+### Étudier les coûts de transaction
+
+```bash
+uv run --locked python -m examples.quant --real --cost-bps 10
+```
+
+Cette option conserve la comparaison brute et exécute les cinq stratégies une seconde fois avec une hypothèse de coût de 10 points de base, sans nouvelle collecte. Les courbes nettes sont enregistrées dans `outputs/quant_2026_net_10bps/`. Le tableau `cost_impact.csv` compare le rendement brut, le rendement net, leur écart en points de pourcentage, le turnover annualisé et les coûts cumulés en unités de valeur du portefeuille. Pour tracer les performances nettes, passer ce dossier à `examples.plots`.
+
+Le turnover à une transaction J est la moitié de la somme des écarts absolus entre les poids cibles et les poids effectivement détenus juste avant la transaction, sur l'union des actifs vendus et achetés. Une rotation totale vaut 1. Le coût est la valeur avant transaction multipliée par ce turnover et par `transaction_cost_bps / 10000`. Il est déduit de la valeur, puis le portefeuille adopte les poids cibles. Le turnover annualisé vaut la somme des turnovers multipliée par 365 et divisée par le nombre de jours écoulés.
+
+Il s'agit d'un modèle proportionnel simplifié, où le taux représente le coût global d'une rotation, sans prix d'exécution distincts, spread explicite, impact de marché ni glissement. L'investissement initial est exempt de coût et de turnover pour conserver une convention de départ commune en base 100. Les frais réels d'une plateforme et les frais sur chaque ordre peuvent différer.
 
 ### Visualiser les résultats
 
@@ -167,19 +183,43 @@ La période va du lendemain du premier relevé à la dernière journée UTC term
 
 Pour sa propre configuration, placer `themes.csv` dans un dossier de collecte sans données de marché, choisir `"source": "api"` et `"universe": {"theme": "layer-1"}`. À chaque transaction J, le moteur retient le dernier relevé connu à J−1. Si aucun relevé ne couvre la première décision, il s’arrête avant tout téléchargement. Seuls les actifs des relevés utiles sont demandés. Pour rejouer la période, garder le même dossier et passer à `"source": "csv"`.
 
+#### Étude rétrospective complémentaire
+
+```bash
+uv run --locked python -m examples.quant --real
+uv run --locked python -m examples.theme_backtest --fixed-basket
+```
+
+Cette option étudie les prix et les capitalisations du panier Layer 1 observé au premier relevé conservé, entre le 1er février et le 30 novembre 2026. La date effective du relevé et les actifs sont affichés. L'univers est transmis en tant que liste fixe `coins`, jamais sous forme de compositions antidatées. Le panier est plafonné à 50 % par actif dans la variante pondérée par capitalisation pour rester comparable à l'indice de marché de l'étude quantitative. Le second scénario est équipondéré. Les résultats se trouvent dans `outputs/layer-1_fixed_basket/`.
+
+Cette comparaison est descriptive et conditionnée à une sélection ex post : la composition du thème à chaque date passée est inconnue. Elle peut donc comporter un biais de sélection et ne doit pas être présentée comme une stratégie historiquement réalisable à partir d'informations disponibles en février 2026. Le mode chronologique `--layer-1` conserve sa propre règle de disponibilité des observations.
+
 ## Méthode et résultats
 
-À la clôture J, les positions de la veille reçoivent le rendement du jour. Aux dates de transaction, la stratégie exploite les données disponibles jusqu’à J−1 et applique sa cible à la clôture J. Le premier rendement de cette cible est celui de J à J+1. Les quantités sont fractionnaires, sans frais. Les poids dérivent entre deux transactions.
+À la clôture J, les positions de la veille reçoivent le rendement du jour. Aux dates de transaction, la stratégie exploite les données disponibles jusqu’à J−1 et applique sa cible à la clôture J après déduction des coûts éventuels. Le premier rendement de cette cible est celui de J à J+1. Les quantités sont fractionnaires. Les poids dérivent entre deux transactions.
 
 - `track_record.csv` contient la valeur du portefeuille et la série en base 100.
 - `target_weights.csv` contient les cibles aux dates de transaction.
 - `effective_weights.csv` contient les poids quotidiens après transaction éventuelle.
 - `metrics.csv` regroupe le rendement total, le rendement annualisé géométrique, la volatilité annualisée, le Sharpe et le maximum drawdown signé. L’annualisation repose sur 365 jours. Le Sharpe est indéfini en cas de volatilité nulle.
+- `rebalancing.csv` contient le turnover et le coût de chaque rebalancement. Les deux valeurs sont nulles lors de l'investissement initial.
 
 ## Organisation
 
-- [data](src/data) charge et valide les séries historiques.
-- [strategies](src/strategies) compose un signal, une sélection, une pondération et des contraintes.
-- [backtest](src/backtest) gère le calendrier, le portefeuille et les résultats.
+| Module | Responsabilité |
+|---|---|
+| [config.py](src/config.py) | La dataclass `Scenario` transforme la configuration en objets validés. |
+| [data](src/data) | Les sous-classes de `DataSource` alimentent `MarketData`; `History` isole les données connues au moment de la décision. |
+| [strategies](src/strategies) | `Strategy` compose les objets de sélection, de pondération et de contraintes. |
+| [backtest](src/backtest) | Le moteur organise le calendrier; `Portfolio` porte l'état investi et `BacktestResult` expose les résultats et leurs métriques. |
+| [examples](examples) | Scripts d'utilisation, comparaisons et figures. Ils utilisent le point d'entrée public. |
 
-Pour ajouter un signal, créer une sous-classe de `Signal` dans [signals.py](src/strategies/signals.py), définir `score(history)` et l’enregistrer avec `@register(SIGNALS, "nom")`. Un score plus élevé est prioritaire. La règle précise son besoin en prix avec `days` et en capitalisations avec `needs_caps`. Le moteur reste inchangé.
+Le registre de classes reprend l'idée du registre des instruments de l'exercice EOD (séance 4). Les classes abstraites définissent les méthodes attendues. La composition permet à une même stratégie d'utiliser différentes règles sans multiplier les sous-classes de stratégies.
+
+| Nouvelle règle | Classe à étendre | Méthode et décorateur |
+|---|---|---|
+| Signal | `Signal` | `score(history)`, `@register(SIGNALS, "nom")` |
+| Pondération | `Weighting` | `compute(history, selected)`, `@register(WEIGHTINGS, "nom")` |
+| Contrainte | `Constraint` | `apply(weights)`, `@register(CONSTRAINTS, "nom")` |
+
+Un score plus élevé est prioritaire. Une règle de sélection ou de pondération indique son nombre de rendements requis avec `days` et son besoin en capitalisations avec `needs_caps`. La configuration suffit ensuite à choisir cette règle. Les tests injectent de nouvelles classes dans les registres et vérifient que le moteur les utilise sans changement.

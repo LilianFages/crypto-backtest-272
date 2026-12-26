@@ -34,8 +34,8 @@ def run_backtest(config: dict) -> BacktestResult:
         scenario.universe, first_day, scenario.end, strategy.needs_caps, decision_dates
     )
 
-    portfolio = Portfolio(scenario.initial_value)
-    values, targets, effective = {}, {}, {}
+    portfolio = Portfolio(scenario.initial_value, scenario.transaction_cost_bps)
+    values, targets, effective, rebalancing = {}, {}, {}, {}
 
     for day in days:
         if day > scenario.start:
@@ -46,7 +46,8 @@ def run_backtest(config: dict) -> BacktestResult:
             history = data.history(day - DAY, n_prices)
             target = strategy.target_weights(history)
             data.close(day, target.index)  # Cannot trade without an execution price.
-            portfolio.rebalance(target)
+            turnover, cost = portfolio.rebalance(target)
+            rebalancing[day] = {"turnover": turnover, "cost": cost}
             targets[day] = target
 
         values[day] = portfolio.value
@@ -58,4 +59,5 @@ def run_backtest(config: dict) -> BacktestResult:
         pd.DataFrame(targets).T.fillna(0.0),
         pd.DataFrame(effective).T.fillna(0.0),
         scenario.risk_free_rate,
+        pd.DataFrame.from_dict(rebalancing, orient="index"),
     )

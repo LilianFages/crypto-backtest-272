@@ -26,6 +26,7 @@ class Scenario:
     min_history: int = 30
     initial_value: float = 100.0
     risk_free_rate: float = 0.0
+    transaction_cost_bps: float = 0.0
 
     @classmethod
     def from_dict(cls, config: dict):
@@ -55,6 +56,8 @@ class Scenario:
             raise ConfigError("initial_value must be positive")
         if not isfinite(self.risk_free_rate) or self.risk_free_rate <= -1:
             raise ConfigError("risk_free_rate must exceed -1")
+        if not isfinite(self.transaction_cost_bps) or not 0 <= self.transaction_cost_bps < 10_000:
+            raise ConfigError("transaction_cost_bps must be in [0, 10000)")
         if type(self.min_history) is not int or self.min_history < 1:
             raise ConfigError("min_history must be a positive number of closes")
         if not isinstance(self.universe, dict):

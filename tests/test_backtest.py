@@ -11,8 +11,10 @@ from src import run_backtest
 from src.config import SOURCES
 from src.data.csv_source import CsvSource
 from src.exceptions import ConfigError, DataError
-from src.strategies.registry import SIGNALS, register
+from src.strategies.registry import CONSTRAINTS, SIGNALS, WEIGHTINGS, register
+from src.strategies.constraints import Constraint
 from src.strategies.signals import Signal
+from src.strategies.weighting import Weighting
 
 DATA = Path(__file__).resolve().parents[1] / "examples" / "data"
 
@@ -146,6 +148,29 @@ class TestBacktest(TestCase):
             result = run_backtest(self.config)
             self.assertEqual(result.target_weights.iloc[0]["coin_c"], 1)
 
+    def test_new_weighting_and_constraint_require_no_engine_change(self):
+        with patch.dict(WEIGHTINGS), patch.dict(CONSTRAINTS):
+            @register(WEIGHTINGS, "rank_weight")
+            class RankWeight(Weighting):
+                def compute(self, history, selected):
+                    ranks = pd.Series(range(len(selected), 0, -1), index=selected, dtype=float)
+                    return ranks / ranks.sum()
+
+            @register(CONSTRAINTS, "blend_equal")
+            class BlendEqual(Constraint):
+                def apply(self, weights):
+                    return (weights + 1 / len(weights)) / 2
+
+            self.config["strategy"] = {
+                "signal": {"name": "market_cap"}, "top_n": 3,
+                "weighting": {"name": "rank_weight"},
+                "constraints": [{"name": "blend_equal"}],
+            }
+            weights = run_backtest(self.config).target_weights.iloc[0]
+            self.assertAlmostEqual(weights["coin_a"], (0.5 + 1 / 3) / 2)
+            self.assertAlmostEqual(weights["coin_b"], 1 / 3)
+            self.assertAlmostEqual(weights["coin_c"], (1 / 6 + 1 / 3) / 2)
+
     def test_source_can_be_swapped_without_changing_results(self):
         original = run_backtest(self.config)
         data = CsvSource(self.path).load(self.config["universe"], pd.Timestamp("2026-02-26"),
@@ -173,7 +198,8 @@ class TestBacktest(TestCase):
         output = self.path / "output"
         result.to_csv(output)
         self.assertEqual({p.name for p in output.iterdir()}, {
-            "track_record.csv", "target_weights.csv", "effective_weights.csv", "metrics.csv"
+            "track_record.csv", "target_weights.csv", "effective_weights.csv", "metrics.csv",
+            "rebalancing.csv",
         })
 
     def test_invalid_scenario_does_not_fall_back_silently(self):

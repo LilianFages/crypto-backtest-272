@@ -2,9 +2,12 @@
 
 from unittest import TestCase
 from unittest.mock import patch
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from requests.exceptions import Timeout
 
+from examples.theme_backtest import fixed_layer_one_config
 from src.data.coingecko import CoinGecko
 from src.exceptions import DataError
 
@@ -80,3 +83,37 @@ class TestThemes(TestCase):
         self.api.get_coins_markets.return_value = [{"symbol": "btc"}]
         with self.assertRaisesRegex(DataError, "Missing coin ID"):
             self.provider.theme_members("layer-1")
+
+
+class TestFixedBasket(TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.archive = Path(temp.name) / "theme"
+        self.directory = Path(temp.name) / "market"
+        self.archive.mkdir()
+        self.directory.mkdir()
+        for file in ("assets.csv", "prices.csv", "caps.csv"):
+            (self.directory / file).touch()
+        self.path = self.archive / "themes.csv"
+
+    def test_retrospective_basket_uses_actual_first_snapshot_date(self):
+        self.path.write_text(
+            "as_of,theme,coin_id\n"
+            "2026-12-26,layer-1,bitcoin\n"
+            "2026-12-26,layer-1,ethereum\n"
+            "2026-12-27,layer-1,solana\n", encoding="utf-8"
+        )
+        original = self.path.read_bytes()
+        config, observed = fixed_layer_one_config(self.archive, self.directory)
+        self.assertEqual(config["universe"], {"coins": ["bitcoin", "ethereum"]})
+        self.assertEqual(config["source"], "csv")
+        self.assertEqual(config["min_history"], 31)
+        self.assertEqual(str(observed.date()), "2026-12-26")
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertFalse((self.directory / "themes.csv").exists())
+
+    def test_no_silent_removal_of_uncovered_coins(self):
+        self.path.write_text("as_of,theme,coin_id\n2026-12-26,layer-1,unknown\n", encoding="utf-8")
+        with self.assertRaisesRegex(DataError, "not covered"):
+            fixed_layer_one_config(self.archive, self.directory)
