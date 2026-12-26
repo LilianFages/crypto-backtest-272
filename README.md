@@ -83,6 +83,27 @@ Les résultats sont enregistrés dans `outputs/quant_demo/` ou `outputs/quant_20
 
 L’univers de six actifs est fixé pour cette comparaison. Ce choix peut introduire un biais de survie et limite la portée des résultats à cet échantillon et à cette période.
 
+### Visualiser les résultats
+
+Après avoir exécuté un ou plusieurs backtests, le script de visualisation lit les CSV de résultats. Il accepte un dossier contenant les exports d'un scénario, ou un dossier dont chaque sous-dossier contient un scénario sur les mêmes dates.
+
+```bash
+uv sync --locked --extra dev
+uv run --locked python -m examples.quant --real
+uv run --locked python -m examples.plots outputs/quant_2026
+```
+
+Les quatre PNG sont enregistrés dans le sous-dossier `figures/`.
+
+| Fichier | Contenu |
+|---|---|
+| `performance.png` | Séries quotidiennes en base 100 |
+| `drawdowns.png` | Perte relative au plus haut atteint à chaque date |
+| `risk_return.png` | Rendement et volatilité annualisés |
+| `weights.png` | Poids effectifs quotidiens, y compris entre les transactions |
+
+Matplotlib génère les graphiques sans interface graphique ni requête réseau. Les scénarios comparés doivent avoir exactement le même calendrier de valorisation. Les résultats restent dans `outputs/`, ignoré par Git. Pour la démo fictive, utiliser `uv run --locked python -m examples.quant` puis `uv run --locked python -m examples.plots`. Pour les deux variantes thématiques, lancer `examples.theme_backtest` puis passer `outputs/demo_defi` au script de visualisation.
+
 ## Données de marché
 
 ```bash

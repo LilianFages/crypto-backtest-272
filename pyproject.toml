@@ -10,6 +10,7 @@ dependencies = [
     "requests>=2.31,<3",
     "pycoingecko>=3.2,<4",
     "python-binance>=1.0.29,<2",
+    "matplotlib>=3.9,<4",
 ]
 
 [project.optional-dependencies]
