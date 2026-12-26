@@ -1,4 +1,4 @@
-"""Run from the repository root with python -m crypto_backtest."""
+"""Run from the repository root with python -m src."""
 
 from . import run_backtest
 

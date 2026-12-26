@@ -1,6 +1,6 @@
 """Run four configurations on the same synthetic daily data, from the project root."""
 
-from crypto_backtest import run_backtest
+from src import run_backtest
 
 
 def main():

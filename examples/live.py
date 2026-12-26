@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from crypto_backtest import run_backtest
+from src import run_backtest
 
 
 def main():

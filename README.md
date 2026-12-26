@@ -7,10 +7,10 @@ Simulation quotidienne de portefeuilles crypto long-only. Une même fonction cal
 Depuis la racine du dépôt, avec Python 3.10 ou plus récent et un environnement virtuel actif.
 
 ```bash
-python -m pip install -e .
-python -m unittest discover -s tests
-python -m crypto_backtest
-python examples/compare.py
+uv sync --locked --extra dev
+uv run --locked python -m unittest discover -s tests
+uv run --locked python -m src
+uv run --locked python -m examples.compare
 ```
 
 La démonstration utilise des CSV fictifs et fonctionne hors ligne. Les trois premiers niveaux sont 100, 105 et 99,50. Le script de comparaison exécute quatre configurations avec les mêmes dates, les mêmes fichiers et la même fréquence.
@@ -18,7 +18,7 @@ La démonstration utilise des CSV fictifs et fonctionne hors ligne. Les trois pr
 ## Exemple
 
 ```python
-from crypto_backtest import run_backtest
+from src import run_backtest
 
 config = {
     "start": "2026-03-01",
@@ -60,7 +60,7 @@ Le fichier [examples/compare.py](examples/compare.py) illustre la sélection par
 ## Données de marché
 
 ```bash
-python examples/live.py
+uv run --locked python -m examples.live
 ```
 
 L’exemple télécharge les données de Bitcoin, Ethereum et Solana sur les 30 derniers jours UTC terminés, avec un historique de préparation. Il espace les appels CoinGecko, enregistre les données dans `data/<horodatage>/`, puis vérifie que la relecture CSV reproduit les courbes, les poids et les indicateurs. Compter au moins 38 secondes de collecte. Les fichiers déjà enregistrés sont conservés.
@@ -70,7 +70,7 @@ Pour rejouer une collecte depuis la racine, sans requête réseau, on peut lire 
 ```python
 import json
 from pathlib import Path
-from crypto_backtest import run_backtest
+from src import run_backtest
 
 path = max(Path("data").glob("*/replay.json"))
 config = json.loads(path.read_text(encoding="utf-8"))
@@ -99,8 +99,8 @@ Le mode API utilise un panier explicite de paires actuelles. Il peut donc exclur
 
 ## Organisation
 
-- [data](src/crypto_backtest/data) charge et valide les séries historiques.
-- [strategies](src/crypto_backtest/strategies) compose un signal, une sélection, une pondération et des contraintes.
-- [backtest](src/crypto_backtest/backtest) gère le calendrier, le portefeuille et les résultats.
+- [data](src/data) charge et valide les séries historiques.
+- [strategies](src/strategies) compose un signal, une sélection, une pondération et des contraintes.
+- [backtest](src/backtest) gère le calendrier, le portefeuille et les résultats.
 
-Pour ajouter un signal, créer une sous-classe de `Signal` dans [signals.py](src/crypto_backtest/strategies/signals.py), définir `score(history)` et l’enregistrer avec `@register(SIGNALS, "nom")`. Un score plus élevé est prioritaire. La règle précise son besoin en prix avec `days` et en capitalisations avec `needs_caps`. Le moteur reste inchangé.
+Pour ajouter un signal, créer une sous-classe de `Signal` dans [signals.py](src/strategies/signals.py), définir `score(history)` et l’enregistrer avec `@register(SIGNALS, "nom")`. Un score plus élevé est prioritaire. La règle précise son besoin en prix avec `days` et en capitalisations avec `needs_caps`. Le moteur reste inchangé.

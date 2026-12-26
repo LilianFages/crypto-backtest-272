@@ -8,10 +8,10 @@ from unittest.mock import Mock, patch
 import pandas as pd
 from requests.exceptions import Timeout
 
-from crypto_backtest import run_backtest
-from crypto_backtest.data.binance import daily_closes
-from crypto_backtest.data.coingecko import CoinGecko
-from crypto_backtest.exceptions import DataError
+from src import run_backtest
+from src.data.binance import daily_closes
+from src.data.coingecko import CoinGecko
+from src.exceptions import DataError
 
 
 def milliseconds(date):
@@ -25,7 +25,7 @@ def candle(day, close):
 
 class TestProviders(TestCase):
     def setUp(self):
-        client = patch("crypto_backtest.data.coingecko.CoinGeckoAPI")
+        client = patch("src.data.coingecko.CoinGeckoAPI")
         self.cg = client.start().return_value
         self.addCleanup(client.stop)
         self.provider = CoinGecko()
@@ -33,7 +33,7 @@ class TestProviders(TestCase):
         self.end = pd.Timestamp("2026-03-03")
         self.btc = {"coin_id": "bitcoin", "base": "BTC", "target": "USDT"}
 
-    @patch("crypto_backtest.data.coingecko.sleep")
+    @patch("src.data.coingecko.sleep")
     def test_second_page_and_quote_currency(self, sleep):
         tickers = self.cg.get_exchanges_tickers_by_id
         tickers.side_effect = [
@@ -100,8 +100,8 @@ class TestApiSource(TestCase):
             },
         }
         for name, location in [
-            ("cg", "crypto_backtest.data.coingecko.CoinGeckoAPI"),
-            ("binance", "crypto_backtest.data.api_source.Client"),
+            ("cg", "src.data.coingecko.CoinGeckoAPI"),
+            ("binance", "src.data.api_source.Client"),
         ]:
             client = patch(location)
             setattr(self, name, client.start().return_value)
@@ -118,7 +118,7 @@ class TestApiSource(TestCase):
              candle("2026-03-02", 100), candle("2026-03-03", 100)],
         ]
 
-    @patch("crypto_backtest.data.coingecko.sleep")
+    @patch("src.data.coingecko.sleep")
     def test_real_format_to_csv_to_backtest(self, sleep):
         self.cg.get_coin_market_chart_by_id.side_effect = [
             {"market_caps": [[milliseconds("2026-02-27"), 300]]},

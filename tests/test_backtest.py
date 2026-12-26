@@ -7,12 +7,12 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from crypto_backtest import run_backtest
-from crypto_backtest.config import SOURCES
-from crypto_backtest.data.csv_source import CsvSource
-from crypto_backtest.exceptions import ConfigError, DataError
-from crypto_backtest.strategies.registry import SIGNALS, register
-from crypto_backtest.strategies.signals import Signal
+from src import run_backtest
+from src.config import SOURCES
+from src.data.csv_source import CsvSource
+from src.exceptions import ConfigError, DataError
+from src.strategies.registry import SIGNALS, register
+from src.strategies.signals import Signal
 
 DATA = Path(__file__).resolve().parents[1] / "examples" / "data"
 
