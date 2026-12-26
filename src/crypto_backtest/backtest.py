@@ -1,0 +1,58 @@
+"""One public function. Only this module owns the calendar and event order."""
+
+import pandas as pd
+
+from .config import Scenario
+from .exceptions import ConfigError
+from .portfolio import Portfolio
+from .result import BacktestResult
+
+DAY = pd.Timedelta(days=1)
+
+
+def rebalance_days(days: pd.DatetimeIndex, frequency: str) -> set:
+    """Start included. Weekly = every seven days. Monthly = first day of each month."""
+    if frequency == "daily":
+        return set(days)
+    if frequency == "weekly":
+        return set(days[::7])
+    if frequency == "monthly":
+        return {days[0], *days[days.is_month_start]}
+    raise ConfigError(f"Unknown frequency: {frequency}")
+
+
+def run_backtest(config: dict) -> BacktestResult:
+    """Build the scenario once, load the data once and simulate in date order."""
+    scenario = Scenario.from_dict(config)
+    days = pd.date_range(scenario.start, scenario.end, freq="D")
+    schedule = rebalance_days(days, scenario.frequency)
+    strategy = scenario.strategy
+    n_prices = strategy.required_prices(scenario.min_history)
+    first_day = scenario.start - n_prices * DAY
+    data = scenario.source.load(scenario.universe, first_day, scenario.end, strategy.needs_caps)
+
+    portfolio = Portfolio(scenario.initial_value)
+    values, targets, effective = {}, {}, {}
+
+    for day in days:
+        if day > scenario.start:
+            held = portfolio.weights.index
+            portfolio.mark_to_market(data.close(day - DAY, held), data.close(day, held))
+
+        if day in schedule:
+            history = data.history(day - DAY, n_prices)
+            target = strategy.target_weights(history)
+            data.close(day, target.index)  # Cannot trade without an execution price.
+            portfolio.rebalance(target)
+            targets[day] = target
+
+        values[day] = portfolio.value
+        effective[day] = portfolio.weights.copy()
+
+    # Missing weights mean "not held". Prices and caps are never filled with zero.
+    return BacktestResult(
+        pd.Series(values, name="value"),
+        pd.DataFrame(targets).T.fillna(0.0),
+        pd.DataFrame(effective).T.fillna(0.0),
+        scenario.risk_free_rate,
+    )
