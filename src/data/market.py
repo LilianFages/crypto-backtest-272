@@ -9,6 +9,14 @@ import pandas as pd
 from ..exceptions import DataError
 
 
+def latest_snapshot(dates, as_of: pd.Timestamp) -> pd.Timestamp:
+    """Use only the last complete composition known at the decision date."""
+    available = [date for date in dates if date <= as_of]
+    if not available:
+        raise DataError(f"No universe snapshot available on {as_of.date()}")
+    return max(available)
+
+
 def positive_values(values: pd.Series, label: str) -> pd.Series:
     """Reject missing, infinite or non-positive inputs instead of filling them."""
     valid = values.map(isfinite) & (values > 0)
@@ -45,10 +53,7 @@ class MarketData:
 
     def history(self, as_of: pd.Timestamp, n_prices: int) -> History:
         """A new listing must have n_prices consecutive daily closes."""
-        available = [date for date in self.members if date <= as_of]
-        if not available:
-            raise DataError(f"No universe snapshot available on {as_of.date()}")
-        members = self.members[max(available)]
+        members = self.members[latest_snapshot(self.members, as_of)]
         unknown = set(members) - set(self.first_close.index)
         if unknown:
             raise DataError(f"Missing asset metadata for {sorted(unknown)} on {as_of.date()}")
@@ -66,5 +71,5 @@ class MarketData:
 class DataSource(ABC):
     @abstractmethod
     def load(self, universe: dict, first_day: pd.Timestamp, end: pd.Timestamp,
-             need_caps: bool) -> MarketData:
+             need_caps: bool, decision_dates: list[pd.Timestamp] | None = None) -> MarketData:
         """Load the entire period, including warm-up, before the daily loop."""

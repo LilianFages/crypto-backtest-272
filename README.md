@@ -47,7 +47,7 @@ result.to_csv("outputs/market")
 |---|---|
 | `start`, `end` | Dates UTC incluses au format AAAA-MM-JJ. Trois niveaux au minimum pour estimer la volatilité. |
 | `source`, `directory` | `csv` pour lire un dossier local ou `api` pour y enregistrer une nouvelle collecte. |
-| `universe` | Liste d’identifiants CoinGecko sous `coins`. En CSV, possibilité de choisir `{"theme": "demo_defi"}` avec des compositions datées. |
+| `universe` | Liste d’identifiants CoinGecko sous `coins` ou thème avec compositions datées, par exemple `{"theme": "demo_defi"}`. Les deux formats fonctionnent en CSV et en API. |
 | `frequency` | Première date investie, puis `daily`, `weekly` tous les sept jours ou `monthly` le premier jour du mois. |
 | `initial_value`, `risk_free_rate` | Valeur initiale positive, 100 par défaut. Taux annuel effectif en décimal, 0 par défaut. |
 | `min_history` | 30 clôtures consécutives par défaut. Une fenêtre de L rendements exige au moins L+1 prix. |
@@ -86,7 +86,7 @@ print(run_backtest(config))
 
 Les [paires Binance référencées par CoinGecko](https://docs.coingecko.com/reference/exchanges-id-tickers) sont filtrées sur USDT. Les [clôtures spot](https://developers.binance.com/docs/binance-spot-api-docs/rest-api/market-data-endpoints) proviennent de Binance. Pour les [capitalisations historiques](https://docs.coingecko.com/demo/reference/coins-id-market-chart), la collecte demande 365 jours, conserve les observations à minuit UTC et ajoute par prudence un jour à la date de mesure `observed_date` pour obtenir `available_date`. Une information nécessaire absente provoque une `DataError`.
 
-Le mode API utilise un panier explicite de paires actuelles. Il peut donc exclure les actifs radiés. La simulation thématique repose sur le dernier relevé connu à la date de décision.
+La résolution des paires actuelles peut exclure les actifs radiés. Quand un relevé thématique précise la colonne `pair`, la collecte réutilise les paires USDT enregistrées. Une paire ambiguë ou un changement de paire sur la période provoque une `DataError`.
 
 ### Observer la composition d’un thème
 
@@ -98,7 +98,23 @@ Le script vérifie la catégorie `layer-1`, parcourt toutes les pages de membres
 
 Le fichier `data/theme_demo/themes.csv` conserve le premier relevé de chaque journée UTC. Chaque ligne indique la date, le thème, l’identifiant CoinGecko et la paire Binance. Le relevé représente le thème à l’intérieur du panier étudié, à la date de collecte. Les capitalisations courantes sont ignorées.
 
-Cet exemple collecte les compositions indépendamment des prix. Pour simuler un thème, le mode CSV attend les compositions datées, les métadonnées des actifs, les prix et les éventuelles capitalisations historiques dans le même dossier. Un relevé de J devient utilisable pour la décision de J+1. Le moteur refuse de l’appliquer au passé.
+### Tester un indice thématique
+
+```bash
+uv run --locked python -m examples.theme_backtest
+```
+
+Cette démo hors ligne compare les trois plus grosses capitalisations du thème fictif `demo_defi` avec deux pondérations, par capitalisation plafonnée à 60 % et à poids égaux. Le relevé du 7 mars remplace `coin_a` par `coin_d` pour la transaction du 8 mars. Les résultats se trouvent dans `outputs/demo_defi/`.
+
+Pour utiliser les observations de `examples.theme`, attendre trois journées UTC complètes après le premier relevé, puis lancer la commande suivante.
+
+```bash
+uv run --locked python -m examples.theme_backtest --layer-1
+```
+
+La période va du lendemain du premier relevé à la dernière journée UTC terminée. Les prix et les capitalisations sont téléchargés une fois par période dans `data/layer-1/`, puis relus en CSV pour la seconde pondération. La composition reste celle du dernier relevé disponible. Relancer `examples.theme` les jours où l’on souhaite observer une évolution du thème.
+
+Pour sa propre configuration, placer `themes.csv` dans un dossier de collecte sans données de marché, choisir `"source": "api"` et `"universe": {"theme": "layer-1"}`. À chaque transaction J, le moteur retient le dernier relevé connu à J−1. Si aucun relevé ne couvre la première décision, il s’arrête avant tout téléchargement. Seuls les actifs des relevés utiles sont demandés. Pour rejouer la période, garder le même dossier et passer à `"source": "csv"`.
 
 ## Méthode et résultats
 

@@ -162,6 +162,76 @@ class TestApiSource(TestCase):
             run_backtest(self.config)
         self.cg.get_exchanges_tickers_by_id.assert_not_called()
 
+    def _set_theme(self, text):
+        self.config["universe"] = {"theme": "demo"}
+        self.folder.mkdir(exist_ok=True)
+        path = self.folder / "themes.csv"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    @patch("src.data.coingecko.sleep")
+    def test_theme_change_takes_effect_on_the_next_day_and_replays(self, sleep):
+        self.config["frequency"] = "daily"
+        history = self._set_theme(
+            "as_of,theme,coin_id,pair\n"
+            "2026-02-28,demo,bitcoin,BTCUSDT\n"
+            "2026-03-01,demo,ethereum,ETHUSDT\n"
+            "2026-03-03,demo,unused,UNUSEDUSDT\n"
+        )
+        original = history.read_bytes()
+        self.cg.get_coin_market_chart_by_id.side_effect = [
+            {"market_caps": [[milliseconds("2026-02-27"), 300]]},
+            {"market_caps": [[milliseconds("2026-02-28"), 100], [milliseconds("2026-03-01"), 101]]},
+        ]
+        live = run_backtest(self.config)
+        self.assertEqual(live.target_weights["bitcoin"].tolist(), [1, 0, 0])
+        self.assertEqual(live.target_weights["ethereum"].tolist(), [0, 1, 1])
+        self.assertAlmostEqual(live.value.iloc[-1], 110)
+        self.assertEqual(history.read_bytes(), original)
+        self.cg.get_coins_markets.assert_not_called()
+        self.cg.get_exchanges_tickers_by_id.assert_not_called()
+        replay = run_backtest({**self.config, "source": "csv"})
+        pd.testing.assert_series_equal(live.track_record, replay.track_record, check_exact=True)
+        pd.testing.assert_frame_equal(live.target_weights, replay.target_weights, check_exact=True)
+        pd.testing.assert_frame_equal(live.effective_weights, replay.effective_weights, check_exact=True)
+        self.assertEqual(live.metrics, replay.metrics)
+        self.assertEqual(self.binance.get_historical_klines.call_count, 2)
+
+    @patch("src.data.coingecko.sleep")
+    def test_only_assets_needed_by_weekly_rebalances_are_downloaded(self, sleep):
+        self._set_theme(
+            "as_of,theme,coin_id\n"
+            "2026-02-01,demo,old\n"
+            "2026-02-28,demo,bitcoin\n"
+            "2026-02-28,other,unrelated\n"
+            "2026-03-01,demo,later\n"
+        )
+        self.cg.get_coin_market_chart_by_id.return_value = {
+            "market_caps": [[milliseconds("2026-02-27"), 300]]
+        }
+        live = run_backtest(self.config)
+        self.assertEqual(live.target_weights.columns.tolist(), ["bitcoin"])
+        self.cg.get_exchanges_tickers_by_id.assert_called_once_with("binance", page=1)
+        self.binance.get_historical_klines.assert_called_once()
+
+    def test_missing_first_snapshot_fails_before_download(self):
+        self._set_theme("as_of,theme,coin_id\n2026-03-01,demo,bitcoin\n")
+        with self.assertRaisesRegex(DataError, "2026-02-28"):
+            run_backtest(self.config)
+        self.cg.get_exchanges_tickers_by_id.assert_not_called()
+        self.binance.get_klines.assert_not_called()
+        self.assertFalse((self.folder / "assets.csv").exists())
+
+    def test_ambiguous_theme_pair_is_rejected(self):
+        self._set_theme(
+            "as_of,theme,coin_id,pair\n"
+            "2026-02-28,demo,bitcoin,BTCUSDT\n"
+            "2026-02-28,demo,ethereum,BTCUSDT\n"
+        )
+        with self.assertRaisesRegex(DataError, "pair"):
+            run_backtest(self.config)
+        self.binance.get_klines.assert_not_called()
+
     def test_previous_download_is_preserved(self):
         self.folder.mkdir()
         original = self.folder / "prices.csv"

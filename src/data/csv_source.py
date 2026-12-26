@@ -1,10 +1,10 @@
-"""CSV adapter for the offline example. No network calls."""
+"""Read market data and dated compositions from a local directory."""
 
 from pathlib import Path
 
 import pandas as pd
 
-from .market import DataSource, MarketData
+from .market import DataSource, MarketData, latest_snapshot
 from ..exceptions import DataError
 
 
@@ -24,7 +24,24 @@ class CsvSource(DataSource):
         panel = rows.pivot(index=date_column, columns="coin_id", values=value)
         return panel.sort_index().loc[first_day:end].astype(float)
 
-    def load(self, universe, first_day, end, need_caps) -> MarketData:
+    def theme_rows(self, theme: str, decision_dates=None) -> pd.DataFrame:
+        """Only snapshots used by a rebalance determine the assets to collect."""
+        try:
+            themes = self._read("themes.csv", "as_of")
+            rows = themes[themes["theme"] == theme]
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            raise DataError(f"Cannot read dated membership from themes.csv: {error}") from error
+        if rows.empty:
+            raise DataError(f"Unknown theme: {theme}")
+        if decision_dates is not None:
+            dates = rows["as_of"].drop_duplicates().tolist()
+            used = {latest_snapshot(dates, day) for day in decision_dates}
+            rows = rows[rows["as_of"].isin(used)]
+        if rows.duplicated(["as_of", "coin_id"]).any():
+            raise DataError(f"Duplicate membership for {theme}")
+        return rows
+
+    def load(self, universe, first_day, end, need_caps, decision_dates=None) -> MarketData:
         try:
             assets = self._read("assets.csv", "first_close")
             if assets.pair.fillna("").astype(str).str.strip().eq("").any():
@@ -36,10 +53,13 @@ class CsvSource(DataSource):
             if "coins" in universe:
                 members = {first_day: universe["coins"]}
             else:
-                themes = self._read("themes.csv", "as_of")
-                rows = themes[themes["theme"] == universe["theme"]]
-                if rows.empty or rows.duplicated(["as_of", "coin_id"]).any():
-                    raise DataError("Unknown theme or duplicate membership")
+                rows = self.theme_rows(universe["theme"], decision_dates)
+                if "pair" in rows:
+                    pairs = assets.set_index("coin_id")["pair"]
+                    mismatches = rows["pair"].isna() | rows["coin_id"].map(pairs).ne(rows["pair"])
+                    if mismatches.any():
+                        coins = rows.loc[mismatches, "coin_id"].unique().tolist()
+                        raise DataError(f"Inconsistent theme pair for {coins}")
                 members = rows.groupby("as_of")["coin_id"].agg(list).to_dict()
 
             prices = self._panel("prices.csv", "date", "close", first_day, end)

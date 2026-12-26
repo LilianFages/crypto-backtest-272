@@ -77,6 +77,15 @@ class TestBacktest(TestCase):
         self.assertAlmostEqual(result.target_weights.iloc[0]["coin_a"], 1 / 3)
         self.assertEqual(result.target_weights.iloc[1]["coin_a"], 0)
 
+    def test_theme_pair_must_match_local_assets(self):
+        self.config["universe"] = {"theme": "demo_defi"}
+        (self.path / "themes.csv").write_text(
+            "as_of,theme,coin_id,pair\n2026-02-28,demo_defi,coin_a,WRONGUSDT\n",
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(DataError, "pair.*coin_a"):
+            run_backtest(self.config)
+
     def test_future_theme_entrant_needs_metadata_only_when_used(self):
         self.config.update(universe={"theme": "demo_defi"}, end="2026-03-10")
         expected = run_backtest(self.config)
@@ -146,7 +155,7 @@ class TestBacktest(TestCase):
             def __init__(self, directory):
                 self.data = data
 
-            def load(self, universe, first_day, end, need_caps):
+            def load(self, universe, first_day, end, need_caps, decision_dates=None):
                 return self.data
 
         with patch.dict(SOURCES, {"memory": MemorySource}):

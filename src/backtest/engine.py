@@ -29,7 +29,10 @@ def run_backtest(config: dict) -> BacktestResult:
     strategy = scenario.strategy
     n_prices = strategy.required_prices(scenario.min_history)
     first_day = scenario.start - n_prices * DAY
-    data = scenario.source.load(scenario.universe, first_day, scenario.end, strategy.needs_caps)
+    decision_dates = sorted(day - DAY for day in schedule)
+    data = scenario.source.load(
+        scenario.universe, first_day, scenario.end, strategy.needs_caps, decision_dates
+    )
 
     portfolio = Portfolio(scenario.initial_value)
     values, targets, effective = {}, {}, {}

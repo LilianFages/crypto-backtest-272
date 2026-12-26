@@ -1,4 +1,4 @@
-"""Collect an explicit basket once and store it in the same format as CsvSource."""
+"""Collect market data for a fixed basket or a dated theme, then replay from CSV."""
 
 from contextlib import closing
 from pathlib import Path
@@ -17,28 +17,49 @@ class ApiSource(DataSource):
     def __init__(self, directory: str):
         self.directory = Path(directory)
 
-    def load(self, universe, first_day, end, need_caps) -> MarketData:
+    def load(self, universe, first_day, end, need_caps, decision_dates=None) -> MarketData:
         if end >= pd.Timestamp.now(tz="UTC").tz_localize(None).normalize():
             raise DataError("Use a completed UTC day as the end date")
-        if "theme" in universe:
-            raise DataError("A historical theme requires dated membership in CSV mode")
         if any((self.directory / name).exists() for name in ("assets.csv", "prices.csv", "caps.csv")):
             raise DataError("Choose a new download folder or replay the existing one with source='csv'")
 
+        csv = CsvSource(self.directory)
+        pairs = None
+        if "coins" in universe:
+            coins = universe["coins"]
+        else:
+            if not decision_dates:
+                raise DataError("A dated theme requires decision dates")
+            rows = csv.theme_rows(universe["theme"], decision_dates)
+            coins = sorted(rows["coin_id"].unique())
+            if "pair" in rows:
+                pairs = self._recorded_pairs(rows)
+
         try:
-            self._download(universe["coins"], first_day, end, need_caps)
+            self._download(coins, first_day, end, need_caps, pairs)
         except (OSError, KeyError, TypeError, IndexError, ValueError, AttributeError) as error:
             raise DataError(f"Cannot collect market data: {error}") from error
 
         # Use the same validation, date alignment and data types on every replay.
-        return CsvSource(self.directory).load(universe, first_day, end, need_caps)
+        return csv.load(universe, first_day, end, need_caps, decision_dates)
 
-    def _download(self, coins, first_day, end, need_caps):
+    @staticmethod
+    def _recorded_pairs(rows) -> dict[str, str]:
+        """A single price series cannot represent a pair change or a reused ticker."""
+        mapping = rows[["coin_id", "pair"]].drop_duplicates()
+        if not mapping["pair"].astype(str).str.fullmatch(r"[A-Z0-9]+USDT").all():
+            raise DataError("Expected Binance USDT pairs in themes.csv")
+        if mapping["coin_id"].duplicated().any() or mapping["pair"].duplicated().any():
+            raise DataError("Ambiguous coin_id or pair in themes.csv")
+        return mapping.set_index("coin_id")["pair"].to_dict()
+
+    def _download(self, coins, first_day, end, need_caps, pairs=None):
         gecko = CoinGecko()
         binance = Client(ping=False, requests_params={"timeout": 20})
         assets, prices, caps = [], [], []
         with closing(gecko.client.session), closing(binance.session):
-            pairs = gecko.pairs_for(coins)
+            if pairs is None:
+                pairs = gecko.pairs_for(coins)
             for coin in coins:
                 pair = pairs[coin]
                 listing, closes = daily_closes(binance, pair, first_day, end)
