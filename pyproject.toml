@@ -1,7 +1,10 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "crypto-backtest-272"
-version = "0.2.0"
+version = "0.3.0"
 description = "Daily long-only crypto backtests for the Dauphine 272 OOP project"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -14,11 +17,17 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "ipykernel>=6"]
 
-[tool.uv]
-package = false
+[project.scripts]
+crypto-backtest = "crypto_backtest.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+crypto_backtest = ["demo/*"]
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = [".", "src"]
 testpaths = ["tests"]

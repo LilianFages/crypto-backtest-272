@@ -1,26 +1,22 @@
-"""Download three USDT pairs, then replay the identical scenario from local CSV."""
+"""Test the connection to Binance and CoinGecko with three coins over the last 30 days."""
 
-import json
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
-import pandas as pd
-
-from src import run_backtest
+from crypto_backtest import run_backtest
+from crypto_backtest.cli import show_messages
 
 
-def main():
+def main() -> None:
+    """Run the same backtest with the API, then with the CSV files that it created."""
+    show_messages()
     now = datetime.now(timezone.utc)
-    end = now.date() - timedelta(days=1)
-    directory = Path("data") / now.strftime("%Y%m%dT%H%M%SZ")
     config = {
-        "start": (end - timedelta(days=29)).isoformat(),
-        "end": end.isoformat(),
+        "start": (now - timedelta(days=30)).strftime("%Y-%m-%d"),
+        "end": (now - timedelta(days=1)).strftime("%Y-%m-%d"),
         "source": "api",
-        "directory": directory.as_posix(),
+        "directory": f"data/live_{now:%Y%m%d_%H%M%S}",
         "universe": {"coins": ["bitcoin", "ethereum", "solana"]},
         "frequency": "weekly",
-        "min_history": 30,
         "strategy": {
             "signal": {"name": "market_cap"},
             "top_n": 3,
@@ -28,21 +24,10 @@ def main():
             "constraints": [{"name": "max_weight", "limit": 0.60}],
         },
     }
-
-    print(f"Downloading to {directory}. CoinGecko calls are spaced out.", flush=True)
-    live = run_backtest(config)
-    replay_config = {**config, "source": "csv"}
-    (directory / "replay.json").write_text(json.dumps(replay_config, indent=2), encoding="utf-8")
-    replay = run_backtest(replay_config)
-
-    pd.testing.assert_series_equal(live.track_record, replay.track_record, check_exact=True)
-    pd.testing.assert_frame_equal(live.target_weights, replay.target_weights, check_exact=True)
-    pd.testing.assert_frame_equal(live.effective_weights, replay.effective_weights, check_exact=True)
-    pd.testing.assert_series_equal(pd.Series(live.metrics), pd.Series(replay.metrics), check_exact=True)
-
-    live.to_csv(Path("outputs") / directory.name)
-    print("CSV replay matches the API run.")
-    print(live)
+    from_api = run_backtest(config)
+    from_csv = run_backtest({**config, "source": "csv"})
+    print(from_api)
+    print(f"Same result with the CSV files: {from_api.value.equals(from_csv.value)}")
 
 
 if __name__ == "__main__":

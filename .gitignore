@@ -3,12 +3,16 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
+.ipynb_checkpoints/
 .coverage
 build/
 dist/
 .env
 .env.*
-/data/
+# Keep only the market data needed to reproduce the studies
+/data/*
+!/data/market_2026/
+!/data/themes_2026/
 /outputs/
 .vscode/
 .idea/
