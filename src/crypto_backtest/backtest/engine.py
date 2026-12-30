@@ -31,7 +31,7 @@ def run_backtest(config: dict) -> BacktestResult:
     strategy = scenario.strategy
     days = pd.date_range(scenario.start, scenario.end)
 
-    # 30 returns need 31 prices.
+    # Same rule for all the coins. A signal on more than 30 days needs more prices.
     n_prices = max(scenario.min_history, strategy.days + 1)
     first_day = scenario.start - n_prices * DAY
     data = scenario.source.load(scenario.universe, first_day, scenario.start, scenario.end,

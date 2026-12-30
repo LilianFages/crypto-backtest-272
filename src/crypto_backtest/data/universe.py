@@ -1,6 +1,5 @@
 """Universes: the coins among which a strategy can choose."""
 
-import functools
 import warnings
 from abc import ABC, abstractmethod
 from fnmatch import fnmatch
@@ -11,12 +10,14 @@ import pandas as pd
 from crypto_backtest.data.coingecko import CoinGecko
 from crypto_backtest.exceptions import BiasWarning, ConfigError, DataError
 
-
-@functools.lru_cache  # The same warning is only shown once, even with several backtests.
-def warn_survivorship_bias(universe: str, observed_date: str) -> None:
-    """Remind the user that the coins of the past are not known."""
-    warnings.warn(f"Universe {universe!r} observed on {observed_date}: coins that disappeared before "
-                  "are missing (survivorship bias).", BiasWarning, stacklevel=2)
+# Tokens that follow a currency, gold, a share or another coin. They are not independent coins.
+EXCLUDED = [
+    "*bstock*",  # Shares tokenized by Binance.
+    "tether", "usd-coin", "dai", "ethena-usde", "usds", "first-digital-usd", "true-usd",
+    "paypal-usd", "usd1-wlfi", "ripple-usd", "bfusd", "usdd", "frax", "euro-coin", "eurite",
+    "united-stables", "straitsx-xusd", "kyrgyz-som-stablecoin", "pax-gold", "tether-gold",
+    "wrapped-bitcoin", "wrapped-beacon-eth", "staked-ether", "binance-staked-sol",
+]
 
 
 class Universe(ABC):
@@ -65,7 +66,7 @@ class ExchangeUniverse(Universe):
         self.exclude = exclude  # Coin IDs. "*" replaces any characters.
 
     def is_excluded(self, coin: str) -> bool:
-        """Return True if the user asked to leave this coin out."""
+        """Return True if this coin must be left out."""
         return any(fnmatch(coin, pattern) for pattern in self.exclude)
 
     def find_pairs(self, gecko: CoinGecko) -> dict[str, str]:
@@ -78,7 +79,8 @@ class ExchangeUniverse(Universe):
         table = table[table["universe"] == self.name]
         if table.empty:
             raise DataError(f"{directory} does not contain the universe {self.name!r}")
-        warn_survivorship_bias(self.name, table["observed_date"].iloc[0])
+        warnings.warn(f"Universe {self.name!r} observed on {table['observed_date'].iloc[0]}: coins that "
+                      "disappeared before are missing (survivorship bias).", BiasWarning, stacklevel=2)
         return [coin for coin in table["coin_id"] if not self.is_excluded(coin)]
 
 
@@ -93,7 +95,7 @@ class ThemeUniverse(ExchangeUniverse):
 
 def build_universe(config: dict) -> Universe:
     """Create the universe described in the configuration."""
-    exclude = config.get("exclude", [])
+    exclude = config.get("exclude", EXCLUDED)
     if "coins" in config:
         return CoinList(config["coins"])
     if "theme" in config:

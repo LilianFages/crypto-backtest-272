@@ -12,8 +12,10 @@ import pandas as pd
 from crypto_backtest import BacktestResult, run_backtest
 from crypto_backtest.backtest import Portfolio
 from crypto_backtest.backtest.engine import rebalancing_days
-from crypto_backtest.cli import DEMO, load_config
+from crypto_backtest.config import Scenario
 from crypto_backtest.exceptions import ConfigError, DataError
+from crypto_backtest.strategies.signals import Momentum
+from tests import DATA, make_config
 
 
 class TestPortfolio(unittest.TestCase):
@@ -46,8 +48,8 @@ class TestEngine(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.directory = Path(shutil.copytree(DEMO, Path(temporary.name) / "data"))
-        self.config = {**load_config(None), "directory": self.directory, "transaction_cost_bps": 0}
+        self.directory = Path(shutil.copytree(DATA, Path(temporary.name) / "data"))
+        self.config = {**make_config(), "directory": self.directory, "transaction_cost_bps": 0}
 
     def change_value(self, filename, day, coin, value):
         """Modify one line of a CSV file. None removes the line."""
@@ -101,6 +103,10 @@ class TestEngine(unittest.TestCase):
         weights = run_backtest({**self.config, "frequency": "daily"}).target_weights["coin_d"]
         self.assertEqual(weights["2026-03-06"], 0)
         self.assertGreater(weights["2026-03-07"], 0)
+
+    def test_default_history_is_the_same_for_all_the_strategies(self):
+        # The 30 returns of the momentum need 31 prices.
+        self.assertEqual(Scenario.min_history, Momentum().days + 1)
 
     def test_missing_price_is_an_error(self):
         self.change_value("prices.csv", "2026-03-02", "coin_a", None)

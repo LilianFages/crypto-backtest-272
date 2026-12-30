@@ -1,6 +1,9 @@
 # Crypto Backtest
 
-Package Python qui teste des stratégies d'investissement crypto sur des données passées. On décrit une stratégie dans une configuration, et le package calcule sa performance jour par jour.
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue?logo=python&logoColor=white)](https://www.python.org/)
+[![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
+
+Package Python qui teste des stratégies d'investissement crypto sur des données passées. Une seule commande ouvre une application web pour télécharger les données, lancer des backtests et les comparer.
 
 Les stratégies sont *long-only* : on achète des cryptos, sans vente à découvert ni levier.
 
@@ -10,9 +13,9 @@ Les stratégies sont *long-only* : on achète des cryptos, sans vente à découv
 
 - [Installation](#installation)
 - [Utilisation](#utilisation)
+- [Données](#données)
+- [Utilisation en Python](#utilisation-en-python)
 - [Configuration](#configuration)
-- [Télécharger des données](#télécharger-des-données)
-- [Études](#études)
 - [Architecture](#architecture)
 - [Ajouter une règle](#ajouter-une-règle)
 - [Limites](#limites)
@@ -31,50 +34,64 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
-Ouvrir ensuite un nouveau terminal, puis vérifier avec `uv --version`.
+Ouvrir ensuite un nouveau terminal.
 
-**2. Installer le projet**, depuis son dossier :
-
-```bash
-uv sync --extra dev
-```
-
-**3. Vérifier que tout fonctionne :**
+**2. Installer le package :**
 
 ```bash
-uv run crypto-backtest      # démonstration sur des données fictives
-uv run pytest               # tests
+uv tool install git+https://github.com/LilianFages/crypto-backtest-272
 ```
 
 ## Utilisation
 
-Une stratégie est décrite dans un fichier JSON. Quatre exemples sont prêts dans `configs/`, avec leurs données :
-
 ```bash
-uv run crypto-backtest configs/market_index.json      # indice de marché
-uv run crypto-backtest configs/layer1_index.json      # indice thématique
-uv run crypto-backtest configs/momentum.json          # stratégie momentum
-uv run crypto-backtest configs/low_volatility.json    # stratégie faible volatilité
+crypto-backtest
 ```
 
-Le résultat s'affiche dans le terminal. Pour l'enregistrer en CSV :
+L'application s'ouvre dans le navigateur. Pour l'arrêter, faire `Ctrl + C` dans le terminal.
+
+1. **Données :** télécharger une liste de cryptos, un thème ou toutes les cryptos de Binance. C'est la première étape, car aucune donnée n'est fournie avec le package.
+2. **Backtest :** choisir la période, la stratégie, la fréquence de rebalancement et les frais dans le menu de gauche, puis lancer le calcul.
+3. **Comparaison :** retrouver tous les backtests lancés sur un même graphique et dans un même tableau.
+
+Chaque graphique s'enregistre en PNG avec l'icône d'appareil photo. Le bouton *Excel* enregistre les chiffres d'un graphique ou d'un tableau.
+
+## Données
+
+Les prix viennent de Binance et les capitalisations de CoinGecko. Chaque téléchargement couvre les 12 derniers mois et est enregistré dans le dossier personnel de l'utilisateur, `~/crypto-backtest`. La page *Données* permet de l'actualiser ou de le supprimer.
+
+Aucune clé n'est nécessaire. Une [clé CoinGecko gratuite](https://www.coingecko.com/en/api) rend seulement le téléchargement plus rapide. L'application indique en vert ou en rouge si une clé est détectée. Pour en ajouter une, l'enregistrer dans un fichier texte, puis lancer :
 
 ```bash
-uv run crypto-backtest configs/momentum.json --output outputs/momentum
+export COINGECKO_API_KEY="$(cat /chemin/vers/coingecko.txt)"
+crypto-backtest
 ```
 
-Le dossier contient la performance quotidienne en base 100 (`track_record.csv`), les poids cibles et effectifs, les frais de chaque rebalancement et les métriques.
+Deux règles à connaître :
 
-Le package s'utilise aussi en Python, avec un dictionnaire :
+- CoinGecko ne donne que 365 jours de capitalisations. Une période plus ancienne est refusée.
+- Une donnée manquante provoque une erreur. Dans un thème ou sur Binance, la crypto concernée est écartée et notée dans `excluded.csv`.
+
+## Utilisation en Python
+
+L'application remplit un dictionnaire de configuration, puis appelle la fonction `run_backtest`. On peut faire la même chose dans un script, après avoir récupéré le projet :
+
+```bash
+git clone https://github.com/LilianFages/crypto-backtest-272
+cd crypto-backtest-272
+uv sync --extra dev
+uv run pytest            # lancer les tests
+uv run crypto-backtest   # lancer l'application
+```
 
 ```python
 from crypto_backtest import run_backtest
 
 config = {
-    "start": "2026-02-01",
+    "start": "2026-09-01",
     "end": "2026-11-30",
-    "source": "csv",
-    "directory": "data/market_2026",
+    "source": "api",              # télécharge les données dans "directory"
+    "directory": "data/exemple",
     "universe": {"coins": ["bitcoin", "ethereum", "solana", "ripple", "dogecoin"]},
     "frequency": "weekly",
     "transaction_cost_bps": 20,
@@ -90,13 +107,7 @@ print(result)
 result.to_csv("outputs/exemple")
 ```
 
-Cette stratégie achète chaque semaine, à parts égales, les 3 cryptos qui ont le plus monté sur 30 jours.
-
-Le notebook [`notebooks/demo.ipynb`](notebooks/demo.ipynb) reprend cet exemple avec un graphique et une comparaison de stratégies. Il est déjà exécuté, et peut être relancé dans VS Code ou PyCharm, ou avec :
-
-```bash
-uv run --with jupyterlab jupyter lab notebooks/demo.ipynb
-```
+Cette stratégie achète chaque semaine, à parts égales, les 3 cryptos qui ont le plus monté sur 30 jours. Pour relancer un calcul sur les mêmes données, remplacer `"api"` par `"csv"`. Le notebook [`notebooks/demo.ipynb`](notebooks/demo.ipynb) présente un exemple avec des graphiques.
 
 ## Configuration
 
@@ -111,7 +122,7 @@ uv run --with jupyterlab jupyter lab notebooks/demo.ipynb
 | `transaction_cost_bps` | Frais en points de base. `20` = 0,10 % à la vente et 0,10 % à l'achat (défaut : 0) |
 | `initial_value` | Valeur de départ (défaut : 100) |
 | `risk_free_rate` | Taux sans risque annuel du ratio de Sharpe (défaut : 0) |
-| `min_history` | Jours de prix nécessaires avant de pouvoir acheter une crypto (défaut : 30) |
+| `min_history` | Nombre de prix quotidiens nécessaires avant de pouvoir acheter une crypto (défaut : 31, soit 30 rendements). La règle est la même pour toutes les cryptos |
 
 **L'univers** se définit de trois façons :
 
@@ -121,7 +132,7 @@ uv run --with jupyterlab jupyter lab notebooks/demo.ipynb
 {"exchange": "binance"}               # toutes les cryptos de Binance
 ```
 
-Avec un thème ou Binance, `"exclude": ["tether", "usd-coin"]` retire des cryptos.
+Avec un thème ou Binance, les stablecoins, les copies d'une autre crypto et les actions tokenisées sont écartés. `"exclude": [...]` permet de donner une autre liste.
 
 **La stratégie** combine plusieurs règles :
 
@@ -130,68 +141,49 @@ Avec un thème ou Binance, `"exclude": ["tether", "usd-coin"]` retire des crypto
 | `signal` : quelles cryptos préférer | `market_cap` (les plus grosses), `momentum` (les plus fortes hausses), `low_vol` (les moins volatiles) |
 | `top_n` : combien en garder | un nombre |
 | `weighting` : combien investir sur chacune | `equal` (parts égales), `market_cap` (selon la taille), `inverse_vol` (plus sur les moins volatiles) |
-| `constraints` : limites, facultatif | `max_weight` (poids maximal par crypto) |
+| `constraints` : limites, facultatif | `[{"name": "max_weight", "limit": 0.30}]` limite chaque crypto à 30 % |
 | `pool` : facultatif | ne choisir que parmi les plus grosses cryptos, par exemple `50` |
 
 `momentum`, `low_vol` et `inverse_vol` acceptent `days`, le nombre de jours observés (défaut : 30).
 
-Pour modifier une stratégie, il suffit de changer une ligne :
+**Exemples** pour les trois familles de stratégies. Seuls `universe` et `strategy` changent :
 
-| Objectif | Configuration |
-|---|---|
-| Rebalancer chaque mois | `"frequency": "monthly"` |
-| Limiter chaque crypto à 30 % | `"constraints": [{"name": "max_weight", "limit": 0.30}]` |
-| Choisir les cryptos les moins volatiles | `"signal": {"name": "low_vol", "days": 30}` |
-| Pondérer par la capitalisation | `"weighting": {"name": "market_cap"}` |
+```python
+# Indice de marché : les 10 plus grosses cryptos, 30 % maximum chacune
+"universe": {"exchange": "binance"},
+"strategy": {
+    "signal": {"name": "market_cap"},
+    "top_n": 10,
+    "weighting": {"name": "market_cap"},
+    "constraints": [{"name": "max_weight", "limit": 0.30}],
+}
 
-## Télécharger des données
+# Indice thématique équipondéré
+"universe": {"theme": "layer-1"},
+"strategy": {"signal": {"name": "market_cap"}, "top_n": 10, "weighting": {"name": "equal"}}
 
-Avec `"source": "api"`, le package télécharge les prix sur Binance et les capitalisations sur CoinGecko, puis les enregistre dans `directory`. Il suffit ensuite de remettre `"source": "csv"` pour les réutiliser.
-
-```bash
-uv run python -m examples.live      # test de connexion avec 3 cryptos
-```
-
-Aucune clé n'est nécessaire. Une clé CoinGecko gratuite accélère seulement le téléchargement. Pour l'utiliser, l'enregistrer dans un fichier hors du projet, puis :
-
-```bash
-export COINGECKO_API_KEY="$(cat /chemin/vers/coingecko.txt)"
-```
-
-Deux règles à connaître :
-
-- CoinGecko ne donne que 365 jours de capitalisations. Une période plus ancienne est refusée si la stratégie en a besoin.
-- Une donnée manquante provoque une erreur. Dans un thème ou sur Binance, la crypto concernée est écartée et notée dans `excluded.csv`.
-
-## Études
-
-Trois études comparent les stratégies de février à novembre 2026 :
-
-```bash
-uv run python -m examples.quant                              # indice de marché, momentum et faible volatilité
-uv run python -m examples.theme_backtest --theme layer-1     # indice thématique
-uv run python -m examples.sensitivity                        # effet de la fréquence et du nombre de jours
-```
-
-Pour créer les graphiques d'une étude :
-
-```bash
-uv run python -m examples.plots outputs/quant_2026
+# Stratégie quantitative : les moins volatiles, parmi les 50 plus grosses
+"universe": {"exchange": "binance"},
+"strategy": {
+    "signal": {"name": "low_vol", "days": 30},
+    "top_n": 10,
+    "weighting": {"name": "inverse_vol", "days": 30},
+    "pool": 50,
+}
 ```
 
 ## Architecture
 
 ```text
 src/crypto_backtest/
-├── cli.py              commande crypto-backtest
+├── __main__.py         commande crypto-backtest, qui ouvre l'application
+├── app/                application web (Streamlit) : une page par fichier
 ├── config.py           lecture et vérification de la configuration
 ├── exceptions.py       erreurs du package
-├── data/               univers, téléchargement et lecture des données
+├── data/               univers, téléchargement, lecture et bibliothèque de données
 ├── strategies/         signaux, pondérations et contraintes
 └── backtest/           moteur, portefeuille et résultat
-configs/                exemples de configuration
-examples/               études et graphiques
-notebooks/              démonstration dans un notebook
+notebooks/              démonstration en Python
 tests/                  tests unitaires
 ```
 
@@ -199,6 +191,7 @@ tests/                  tests unitaires
 
 Principaux choix de conception :
 
+- **Séparation du calcul et de l'affichage :** l'application lit les réglages et montre les résultats. Tous les calculs sont dans le package, utilisable sans elle.
 - **Composition :** une stratégie est formée d'un signal, d'une pondération et de contraintes. On combine les règles sans écrire une classe par combinaison.
 - **Classes abstraites :** `Signal`, `Weighting`, `Constraint`, `Universe` et `DataSource` définissent ce que chaque règle ou source doit fournir. Le moteur n'a pas besoin d'en savoir plus.
 - **Décorateurs :** `@register` relie un nom de la configuration à une classe. `@retry` relance une requête refusée par une API.
@@ -206,7 +199,7 @@ Principaux choix de conception :
 
 ## Ajouter une règle
 
-Il suffit d'écrire une classe. Le moteur ne change pas. Par exemple, dans `strategies/signals.py`, un signal qui préfère les cryptos les moins chères :
+Il suffit d'écrire une classe. Ni le moteur ni l'application ne changent. Par exemple, dans `strategies/signals.py`, un signal qui préfère les cryptos les moins chères :
 
 ```python
 @register(SIGNALS, "cheapest")
@@ -218,10 +211,11 @@ class Cheapest(Signal):
         return -history.prices.iloc[-1]
 ```
 
-On l'utilise avec `"signal": {"name": "cheapest"}`. Une pondération (`Weighting`) ou une contrainte (`Constraint`) s'ajoute de la même façon.
+On l'utilise avec `"signal": {"name": "cheapest"}`, et il apparaît dans le menu de l'application. Une pondération (`Weighting`) s'ajoute de la même façon. Une contrainte (`Constraint`) aussi, mais elle s'utilise en Python.
 
 ## Limites
 
 - Les compositions passées des thèmes et de Binance ne sont pas disponibles. Le package utilise celles du jour du téléchargement : les cryptos disparues avant sont absentes, ce qui peut embellir les résultats (biais de survie).
+- La liste des stablecoins exclus est écrite à la main dans `data/universe.py`. Un stablecoin récent peut y manquer, et la stratégie `low_vol` risque alors de le choisir.
 - Le portefeuille est toujours investi à 100 %.
 - Les frais sont proportionnels aux montants échangés, sans écart entre prix d'achat et de vente.

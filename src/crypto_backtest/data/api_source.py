@@ -1,6 +1,7 @@
 """Download market data from Binance and CoinGecko."""
 
-import logging
+from collections.abc import Callable
+from pathlib import Path
 
 import pandas as pd
 from binance.client import Client
@@ -14,7 +15,6 @@ from crypto_backtest.data.universe import Universe
 from crypto_backtest.exceptions import ApiError, DataError
 
 DAY = pd.Timedelta(days=1)
-logger = logging.getLogger(__name__)
 
 
 def utc_today() -> pd.Timestamp:
@@ -24,6 +24,10 @@ def utc_today() -> pd.Timestamp:
 
 class ApiSource(DataSource):
     """Download the data, save them in CSV files, then read these files with CsvSource."""
+
+    def __init__(self, directory: str | Path, on_progress: Callable[[int, int], None] | None = None):
+        super().__init__(directory)
+        self.on_progress = on_progress  # Called after each coin: number of coins done, total.
 
     def load(self, universe: Universe, first_day: pd.Timestamp, start: pd.Timestamp,
              end: pd.Timestamp, need_caps: bool) -> MarketData:
@@ -52,10 +56,10 @@ class ApiSource(DataSource):
         warm_up = start - first_day
         assets, prices, caps, excluded = [], [], [], []
 
-        logger.info("Looking for the Binance pairs...")
         pairs = universe.find_pairs(gecko)
-        for i, (coin, pair) in enumerate(pairs.items(), start=1):
-            logger.info(f"[{i}/{len(pairs)}] {pair}")
+        for i, (coin, pair) in enumerate(pairs.items()):
+            if self.on_progress:
+                self.on_progress(i, len(pairs))
             try:
                 first_close, closes = daily_closes(binance, pair, first_day, end)
                 # The coin can be selected once it has enough price history.
@@ -85,5 +89,4 @@ class ApiSource(DataSource):
                 "observed_date": utc_today(),
             })
             tables["excluded"] = pd.DataFrame(excluded, columns=["coin_id", "reason"])
-            logger.info(f"{len(assets)} coins kept, {len(excluded)} left out (see excluded.csv)")
         return tables

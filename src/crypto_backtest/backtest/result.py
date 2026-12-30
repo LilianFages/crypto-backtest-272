@@ -32,6 +32,11 @@ class BacktestResult:
         return 100 * self.value / self.value.iloc[0]
 
     @property
+    def drawdown(self) -> pd.Series:
+        """Loss since the last highest value, every day."""
+        return self.value / self.value.cummax() - 1
+
+    @property
     def metrics(self) -> dict[str, float]:
         """Performance, risk and cost indicators."""
         returns = self.value.pct_change().dropna()
@@ -40,13 +45,12 @@ class BacktestResult:
         annual_volatility = returns.std() * sqrt(DAYS_PER_YEAR)
         daily_risk_free = (1 + self.risk_free_rate) ** (1 / DAYS_PER_YEAR) - 1
         annual_excess_return = (returns.mean() - daily_risk_free) * DAYS_PER_YEAR
-        drawdown = self.value / self.value.cummax() - 1
         return {
             "total_return": growth - 1,
             "annualized_return": growth ** (1 / years) - 1,
             "annualized_volatility": annual_volatility,
             "sharpe": annual_excess_return / annual_volatility if annual_volatility > 0 else float("nan"),
-            "max_drawdown": drawdown.min(),
+            "max_drawdown": self.drawdown.min(),
             "annualized_turnover": self.trades["turnover"].sum() / years,
             "total_cost": self.trades["cost"].sum(),
         }

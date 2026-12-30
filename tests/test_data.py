@@ -10,10 +10,10 @@ import pandas as pd
 from requests.exceptions import HTTPError, Timeout
 
 from crypto_backtest import run_backtest
-from crypto_backtest.cli import DEMO, load_config
+from crypto_backtest.data import DataLibrary
 from crypto_backtest.data.coingecko import DELAY_WITH_KEY, DELAY_WITHOUT_KEY, CoinGecko
-from crypto_backtest.data.universe import warn_survivorship_bias
 from crypto_backtest.exceptions import ApiError, BiasWarning, DataError, RateLimitError
+from tests import DATA, make_config
 
 MARKET_CAPS = {"bitcoin": 300, "ethereum": 100, "no-cap": 0, "tether": 200}
 
@@ -35,7 +35,9 @@ class ApiTestCase(unittest.TestCase):
         self.gecko.session.headers = {}
         self.binance = self.replace("crypto_backtest.data.api_source.Client").return_value
         self.sleep = self.replace("time.sleep")
-        self.replace("crypto_backtest.data.api_source.utc_today").return_value = pd.Timestamp("2026-03-10")
+        for module in ["api_source", "library"]:
+            today = self.replace(f"crypto_backtest.data.{module}.utc_today")
+            today.return_value = pd.Timestamp("2026-03-10")
 
         self.gecko.get_coins_categories_list.return_value = [{"category_id": "layer-1"}]
         self.gecko.get_coins_markets.return_value = [{"id": "ethereum"}, {"id": "not-on-binance"}]
@@ -44,9 +46,9 @@ class ApiTestCase(unittest.TestCase):
         ]}
         self.gecko.get_coin_market_chart_by_id.side_effect = lambda coin, currency, days: {
             "market_caps": [[milliseconds(day), MARKET_CAPS[coin]]
-                            for day in pd.date_range("2026-02-20", "2026-03-09")]
+                            for day in pd.date_range("2025-03-11", "2026-03-09")]
         }
-        self.binance.get_klines.return_value = [candle("2026-01-01", 100)]
+        self.binance.get_klines.return_value = [candle("2025-01-01", 100)]
         self.binance.get_historical_klines.side_effect = self.candles
 
     @staticmethod
@@ -54,8 +56,8 @@ class ApiTestCase(unittest.TestCase):
         days = pd.date_range(pd.Timestamp(first, unit="ms"), pd.Timestamp(last, unit="ms"))
         return [candle(day, 100) for day in days]
 
-    def replace(self, target):
-        patcher = patch(target)
+    def replace(self, target, *value):
+        patcher = patch(target, *value)
         self.addCleanup(patcher.stop)
         return patcher.start()
 
@@ -128,6 +130,40 @@ class TestApiSource(ApiTestCase):
             run_backtest({**self.config, "end": "2026-03-10"})
 
 
+class TestDataLibrary(ApiTestCase):
+    def setUp(self):
+        super().setUp()
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.library = DataLibrary(Path(temporary.name) / "library")
+
+    def test_download_then_backtest_then_delete(self):
+        self.assertEqual(self.library.datasets(), [])
+        progress = []
+        dataset = self.library.download("Mine", {"coins": ["bitcoin", "ethereum"]},
+                                        lambda done, total: progress.append((done, total)))
+        self.assertEqual(progress, [(0, 2), (1, 2)])
+        self.assertEqual(self.library.datasets(), [dataset])
+        self.assertEqual(self.library.coins(dataset), ["bitcoin", "ethereum"])
+
+        # The whole period can be used, even with a signal on 30 days.
+        config = make_config(directory=self.library.path(dataset), universe=dataset.universe,
+                             start=dataset.start, end=dataset.end, min_history=31)
+        self.assertEqual(len(run_backtest(config).value), 361)
+
+        self.library.delete(dataset)
+        self.assertEqual(self.library.datasets(), [])
+
+    def test_failed_download_leaves_nothing(self):
+        self.binance.get_klines.side_effect = Timeout("no answer")
+        with self.assertRaises(ApiError):
+            self.library.download("Mine", {"coins": ["bitcoin"]})
+        self.assertEqual(self.library.datasets(), [])
+
+    def test_folder_is_in_the_home_folder_by_default(self):
+        self.assertEqual(DataLibrary().directory, Path.home() / "crypto-backtest")
+
+
 class TestCoinGecko(ApiTestCase):
     def test_all_the_pages_are_read(self):
         page = [{"coin_id": "bitcoin", "base": "BTC", "target": "EUR"}] * 100
@@ -155,8 +191,7 @@ class TestCoinGecko(ApiTestCase):
 
 class TestCsvSource(unittest.TestCase):
     def setUp(self):
-        warn_survivorship_bias.cache_clear()
-        self.config = load_config(None)
+        self.config = make_config()
 
     def test_theme_warns_about_the_bias(self):
         self.config.update(universe={"theme": "demo_theme"}, start="2026-03-08")
@@ -165,7 +200,7 @@ class TestCsvSource(unittest.TestCase):
         self.assertNotIn("coin_a", result.target_weights)
 
     def test_unknown_data_are_errors(self):
-        for change in [{"directory": DEMO / "missing"}, {"universe": {"theme": "unknown"}},
+        for change in [{"directory": DATA / "missing"}, {"universe": {"theme": "unknown"}},
                        {"universe": {"coins": ["coin_a", "unknown"]}}]:
             with self.subTest(change=change), self.assertRaises(DataError):
                 run_backtest({**self.config, **change})

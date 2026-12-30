@@ -18,17 +18,22 @@ MARKETS_PER_PAGE = 250
 TICKERS_PER_PAGE = 100
 
 
+def read_api_key() -> str:
+    """Return the key stored in the environment variable COINGECKO_API_KEY, or an empty text."""
+    return os.environ.get("COINGECKO_API_KEY", "").strip()
+
+
 class CoinGecko:
     """CoinGecko client that respects the call limit of the free plans.
 
-    The optional key is read from the environment variable COINGECKO_API_KEY.
+    The key is optional. It only makes the downloads faster.
     """
 
     def __init__(self):
         self.client = CoinGeckoAPI()
         self.client.request_timeout = 20
         self.delay = DELAY_WITHOUT_KEY
-        key = os.environ.get("COINGECKO_API_KEY", "").strip()
+        key = read_api_key()
         if key:
             self.client.session.headers["x-cg-demo-api-key"] = key
             self.delay = DELAY_WITH_KEY

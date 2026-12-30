@@ -9,10 +9,7 @@ build/
 dist/
 .env
 .env.*
-# Keep only the market data needed to reproduce the studies
-/data/*
-!/data/market_2026/
-!/data/themes_2026/
+/data/
 /outputs/
 .vscode/
 .idea/

@@ -22,7 +22,7 @@ class Scenario:
     universe: Universe
     strategy: Strategy
     frequency: str
-    min_history: int = 30
+    min_history: int = 31  # Prices needed before a coin can be bought: 31 prices = 30 daily returns.
     initial_value: float = 100.0
     risk_free_rate: float = 0.0
     transaction_cost_bps: float = 0.0
